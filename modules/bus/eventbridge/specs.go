@@ -81,5 +81,6 @@ func specOf[T any](r busker.Resource) (T, error) {
 	if err != nil {
 		return out, err
 	}
-	return out, json.Unmarshal(raw, &out)
+	err = json.Unmarshal(raw, &out)
+	return out, err
 }
