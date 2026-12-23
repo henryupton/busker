@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/henryupton/busker"
 )
@@ -87,6 +90,55 @@ func apply(ctx context.Context, h Handler, c busker.Change) error {
 		return h.Create(ctx, *c.Desired)
 	}
 	return fmt.Errorf("unknown action %q", c.Action)
+}
+
+// Settle waits until every List shows what was changed, as it was written. Call it after
+// Apply, even one that failed. Clouds can take a minute to list something new, and until
+// they do, the next plan can't see it and a destroy leaves it behind.
+func Settle(ctx context.Context, kinds []Kind, deployment string, changes []busker.Change) error {
+	return settle(ctx, kinds, deployment, changes, 2*time.Second, 3*time.Minute)
+}
+
+func settle(ctx context.Context, kinds []Kind, deployment string, changes []busker.Change, every, limit time.Duration) error {
+	deadline := time.Now().Add(limit)
+	waiting := changes
+	for len(waiting) > 0 {
+		// Only ask about kinds still being waited for.
+		asking := slices.DeleteFunc(slices.Clone(kinds), func(k Kind) bool {
+			return !slices.ContainsFunc(waiting, func(c busker.Change) bool { return c.Resource().Kind == k.Name })
+		})
+		live, err := Live(ctx, asking, deployment)
+		if err != nil {
+			return err
+		}
+		listed := map[string]busker.Resource{}
+		for _, r := range live {
+			listed[key(r)] = r
+		}
+		waiting = slices.DeleteFunc(slices.Clone(waiting), func(c busker.Change) bool {
+			r, ok := listed[key(c.Resource())]
+			if c.Action == busker.Delete {
+				return !ok
+			}
+			return ok && len(changed(c.Desired.Spec, r.Spec)) == 0
+		})
+		if len(waiting) == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			r := waiting[0].Resource()
+			if l, ok := listed[key(r)]; ok && waiting[0].Action != busker.Delete {
+				return fmt.Errorf("%s %s was changed, but the cloud gives back something different for %s", r.Kind, r.Name, strings.Join(changed(r.Spec, l.Spec), ", "))
+			}
+			return fmt.Errorf("%s %s was changed, but the cloud's list doesn't show it yet. Wait a minute before running busker again", r.Kind, r.Name)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(every):
+		}
+	}
+	return nil
 }
 
 // ErrNotOurs reports a resource with one of our names but not our tag.

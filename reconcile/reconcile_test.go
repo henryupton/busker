@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/henryupton/busker"
 )
@@ -102,6 +103,55 @@ func TestApplyErrorListsWhatWasDone(t *testing.T) {
 	var partial *busker.ApplyError
 	if !errors.As(err, &partial) || len(partial.Done) != 1 || partial.Done[0].Resource().Name != "a" {
 		t.Errorf("got %#v", err)
+	}
+}
+
+// lagging lists a resource only after it's been asked a few times.
+type lagging struct {
+	memory
+	before, after []busker.Resource
+	asked         *int
+	lag           int
+}
+
+func (l lagging) List(context.Context, string) ([]busker.Resource, error) {
+	if *l.asked++; *l.asked <= l.lag {
+		return l.before, nil
+	}
+	return l.after, nil
+}
+
+func TestSettle(t *testing.T) {
+	a, b := res("queue", "a", nil), res("queue", "b", nil)
+	created := []busker.Change{{Action: busker.Create, Desired: &a}}
+	old, updated := res("queue", "a", map[string]any{"n": 1}), res("queue", "a", map[string]any{"n": 2})
+	update := []busker.Change{{Action: busker.Update, Live: &old, Desired: &updated}}
+	tests := []struct {
+		name          string
+		before, after []busker.Resource
+		changes       []busker.Change
+		lag, asked    int
+		err           string
+	}{
+		{"waits for a new resource", []busker.Resource{b}, []busker.Resource{a, b}, created, 2, 3, ""},
+		{"waits for a deleted one to go", []busker.Resource{a}, nil, []busker.Change{{Action: busker.Delete, Live: &a}}, 1, 2, ""},
+		{"waits for an update to read back", []busker.Resource{old}, []busker.Resource{updated}, update, 1, 2, ""},
+		{"never reads back", nil, []busker.Resource{old}, update, 0, 0, "queue a was changed, but the cloud gives back something different for n"},
+		{"nothing to wait for", nil, nil, nil, 0, 0, ""},
+		{"gives up", nil, nil, created, 0, 0, "queue a was changed, but the cloud's list doesn't show it yet. Wait a minute before running busker again"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asked := 0
+			kinds := []Kind{{"queue", lagging{before: tt.before, after: tt.after, asked: &asked, lag: tt.lag}}}
+			err := settle(context.Background(), kinds, "prod", tt.changes, time.Millisecond, 50*time.Millisecond)
+			if (err == nil) != (tt.err == "") || (err != nil && err.Error() != tt.err) {
+				t.Errorf("got %v, want %q", err, tt.err)
+			}
+			if tt.err == "" && asked != tt.asked {
+				t.Errorf("asked %d times, want %d", asked, tt.asked)
+			}
+		})
 	}
 }
 
