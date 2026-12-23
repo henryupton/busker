@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>busker - topology</title>
+<style>
+  :root {
+    --bg: #0c1017;
+    --panel: #141a22;
+    --panel-2: #1b232e;
+    --line: #263140;
+    --ink: #e6edf3;
+    --ink-dim: #8b98a9;
+    --ink-faint: #5a6675;
+    --iam: #2dd4bf;
+    --webhook_receiver: #60a5fa;
+    --api_endpoint: #fbbf24;
+    --aws_service: #c084fc;
+    --api: #f472b6;
+    --lambda: #fb923c;
+    --sqs: #4ade80;
+    --sqs_batch: #4ade80;
+    --firehose: #94a3b8;
+    --kinesis: #94a3b8;
+    --warehouse: #7c8cff;
+    --bus: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #app { display: flex; height: 100vh; width: 100vw; }
+  #stage { position: relative; flex: 1 1 auto; min-width: 0; }
+  svg { display: block; width: 100%; height: 100%; cursor: grab; }
+  svg:active { cursor: grabbing; }
+
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+    display: flex; align-items: center; gap: 18px;
+    padding: 12px 18px; pointer-events: none;
+    background: linear-gradient(180deg, rgba(12,16,23,.92), rgba(12,16,23,0));
+  }
+  #topbar h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: .2px; }
+  #topbar h1 span { color: var(--bus); }
+  #stats { color: var(--ink-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #stats b { color: var(--ink); font-weight: 600; }
+  .grow { flex: 1 1 auto; }
+  #search {
+    pointer-events: auto;
+    width: 240px; padding: 7px 11px; border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--line); color: var(--ink);
+    font-size: 12.5px; outline: none;
+  }
+  #search:focus { border-color: var(--bus); }
+  #search::placeholder { color: var(--ink-faint); }
+
+  #side {
+    flex: 0 0 350px; width: 350px; height: 100%;
+    background: var(--panel); border-left: 1px solid var(--line);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #detail { flex: 1 1 auto; overflow-y: auto; padding: 18px; }
+  #controls { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 14px 18px; background: var(--panel-2); }
+
+  .hint { color: var(--ink-dim); }
+  .hint code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; color: var(--ink); font-size: 11.5px; }
+
+  .d-title { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
+  .d-title .name { font-size: 16px; font-weight: 650; word-break: break-all; }
+  .badge {
+    font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 5px; white-space: nowrap;
+  }
+  .badge.off { background: rgba(139,152,169,.16); color: var(--ink-dim); }
+  .badge.on { background: rgba(74,222,128,.16); color: var(--sqs); }
+  .d-desc { color: var(--ink-dim); font-size: 12.5px; margin: 0 0 14px; }
+
+  .meta { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin-bottom: 16px; }
+  .meta dt { color: var(--ink-faint); font-size: 11.5px; }
+  .meta dd { margin: 0; font-size: 12px; word-break: break-all; }
+  .meta dd .chip {
+    display: inline-block; font-family: ui-monospace, monospace; font-size: 11px;
+    background: var(--panel-2); padding: 1px 6px; border-radius: 4px;
+  }
+
+  .rel-head { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--ink-faint); margin: 16px 0 8px; }
+  .rel { list-style: none; margin: 0; padding: 0; }
+  .rel li {
+    padding: 7px 8px; border-radius: 7px; cursor: pointer; font-size: 12px;
+    border: 1px solid transparent;
+  }
+  .rel li:hover { background: var(--panel-2); border-color: var(--line); }
+  .rel .nm { font-family: ui-monospace, monospace; font-size: 11.5px; }
+  .rel .ev { color: var(--ink-dim); font-size: 11px; margin-top: 2px; }
+  .rel .offtag { color: var(--ink-faint); font-size: 10px; border: 1px dashed var(--line); border-radius: 4px; padding: 0 4px; margin-left: 6px; }
+
+  .lane { font-size: 9px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; padding: 1px 5px; border-radius: 4px; margin-left: 6px; }
+  .lane.bus { background: rgba(56,189,248,.16); color: var(--bus); }
+  .lane.bulk { background: var(--panel-2); color: var(--ink-dim); }
+  .lane.stream { background: rgba(192,132,252,.16); color: var(--aws_service); }
+  .emits { list-style: none; margin: 0; padding: 0; }
+  .emits li { padding: 7px 0; border-top: 1px solid var(--line); font-size: 12px; }
+  .emits li:first-child { border-top: 0; }
+  .emits .en { font-family: ui-monospace, monospace; font-size: 11.5px; }
+  .emits .ed { color: var(--ink-dim); font-size: 11px; margin-top: 2px; }
+  .emits .lt { color: var(--ink-faint); font-family: ui-monospace, monospace; font-size: 10.5px; margin-top: 2px; }
+
+  .c-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: var(--ink-faint); margin: 0 0 10px; }
+  .legend { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+  .lg { display: flex; align-items: center; gap: 9px; cursor: pointer; user-select: none; font-size: 12px; }
+  .lg .sw { width: 22px; height: 13px; border-radius: 4px; border: 1.5px solid; flex: 0 0 auto; }
+  .lg .ct { margin-left: auto; color: var(--ink-faint); font-variant-numeric: tabular-nums; font-size: 11px; }
+  .lg.off { opacity: .38; }
+  .lg.off .sw { background: transparent !important; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 7px; }
+  .tg {
+    font-size: 11.5px; padding: 5px 9px; border-radius: 7px; cursor: pointer; user-select: none;
+    background: var(--panel); border: 1px solid var(--line); color: var(--ink-dim);
+  }
+  .tg.on { background: rgba(56,189,248,.14); border-color: var(--bus); color: var(--bus); }
+  .edgekey { display: flex; flex-direction: column; gap: 7px; font-size: 11.5px; color: var(--ink-dim); margin-bottom: 14px; }
+  .edgekey span { display: flex; align-items: center; }
+  .edgekey i { display: inline-block; width: 22px; margin-right: 9px; flex: 0 0 auto; }
+  .edgekey .e-sub { border-top: 2px solid var(--ink-dim); }
+  .edgekey .e-cat { border-top: 2px dotted var(--ink-dim); }
+  .edgekey .e-blk { border-top: 2px dashed var(--ink-dim); }
+  .edgekey .e-off { width: 20px; height: 12px; border: 1.5px dashed var(--ink-dim); border-radius: 6px; opacity: .6; }
+
+  #tip {
+    position: absolute; z-index: 9; pointer-events: none; opacity: 0;
+    background: rgba(20,26,34,.97); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 11px; font-size: 12px; max-width: 300px;
+    box-shadow: 0 8px 28px rgba(0,0,0,.5); transition: opacity .09s;
+  }
+  #tip .t-name { font-weight: 650; margin-bottom: 2px; }
+  #tip .t-sub { color: var(--ink-dim); font-size: 11px; }
+
+  .link { fill: none; stroke-opacity: .55; stroke-width: 1.6px; cursor: pointer; }
+  .link.catchall { stroke-dasharray: 2 5; }
+  .link.bulk { stroke-dasharray: 7 5; }
+  .link.dead { stroke-dasharray: 3 6; stroke-opacity: .22; }
+  .link.faded { stroke-opacity: .04; }
+  .link.hot { stroke-opacity: .95; stroke-width: 2.2px; }
+  .node { cursor: pointer; }
+  .node rect { stroke-width: 1.5px; fill: #161d27; }
+  .node.dead rect { stroke-dasharray: 4 4; }
+  .node.dead text { opacity: .55; }
+  .node text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; dominant-baseline: central; pointer-events: none; }
+  .node.faded { opacity: .09; }
+  .busband { fill: rgba(56,189,248,.05); stroke: var(--bus); stroke-opacity: .4; stroke-dasharray: 2 6; }
+  .buslabel { fill: var(--bus); font-weight: 700; font-size: 13px; letter-spacing: 2.5px; text-transform: uppercase; opacity: .8; }
+  .collabel { fill: var(--ink-faint); font-weight: 700; font-size: 11px; letter-spacing: 1.6px; text-transform: uppercase; }
+  #note { position:absolute; bottom:10px; left:14px; color:var(--ink-faint); font-size:11px; pointer-events:none; }
+  ::-webkit-scrollbar { width: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="topbar">
+      <h1><span>busker</span> · topology</h1>
+      <div id="stats"></div>
+      <div class="grow"></div>
+      <input id="search" placeholder="Search producers, destinations, events…" autocomplete="off" spellcheck="false" />
+    </div>
+    <svg id="svg"></svg>
+    <div id="note">drag to pan · scroll to zoom · hover to trace · click to inspect</div>
+    <div id="tip"></div>
+  </div>
+  <div id="side">
+    <div id="detail"></div>
+    <div id="controls"></div>
+  </div>
+</div>
+
+<script>/*__D3__*/</script>
+<script>
+const DATA = /*__DATA__*/;
+</script>
+<script>
+/* ---------- derive ---------- */
+const VIAS = ["iam","webhook_receiver","api_endpoint","aws_service"];
+const DTYPES = ["api","lambda","sqs","sqs_batch","firehose","kinesis","warehouse"];
+const VIA_LABEL = { iam:"Direct (IAM)", webhook_receiver:"Webhook receiver", api_endpoint:"Public endpoint", aws_service:"AWS service" };
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const colorOf = n => cssVar("--" + (n.kind==="producer" ? (n.via||"iam") : (n.type||"api")));
+
+const producers = DATA.nodes.filter(n=>n.kind==="producer");
+const dests = DATA.nodes.filter(n=>n.kind==="destination");
+const nodeById = new Map(DATA.nodes.map(n=>[n.id,n]));
+const edges = DATA.edges.filter(e=>nodeById.has(e.source)&&nodeById.has(e.target));
+const nbr = new Map(DATA.nodes.map(n=>[n.id,new Set()]));
+const edgesOf = new Map(DATA.nodes.map(n=>[n.id,[]]));
+edges.forEach(e=>{ nbr.get(e.source).add(e.target); nbr.get(e.target).add(e.source);
+  edgesOf.get(e.source).push(e); edgesOf.get(e.target).push(e); });
+
+/* ---------- layout: fixed columns, bus band between ---------- */
+const cctx = document.createElement("canvas").getContext("2d");
+const ROW = 58, COLX = 480;
+function place(list, x, sorter){
+  list.sort(sorter);
+  const y0 = -((list.length-1)*ROW)/2;
+  list.forEach((n,i)=>{
+    n.x = x; n.y = y0 + i*ROW;
+    n.fs = 12;
+    cctx.font = `600 ${n.fs}px ui-monospace, Menlo, monospace`;
+    n.w = Math.ceil(cctx.measureText(n.label).width) + 26;
+    n.h = 26;
+  });
+}
+place(producers, -COLX, (a,b)=> (VIAS.indexOf(a.via)-VIAS.indexOf(b.via)) || a.label.localeCompare(b.label));
+place(dests, COLX, (a,b)=> (DTYPES.indexOf(a.type)-DTYPES.indexOf(b.type)) || a.label.localeCompare(b.label));
+const yMin = Math.min(...DATA.nodes.map(n=>n.y||0), -ROW) - 55;
+const yMax = Math.max(...DATA.nodes.map(n=>n.y||0), ROW) + 55;
+
+/* ---------- svg scaffold ---------- */
+const svg = d3.select("#svg");
+const stage = document.getElementById("stage");
+let W = stage.clientWidth, H = stage.clientHeight;
+const root = svg.append("g");
+const zoom = d3.zoom().scaleExtent([0.15,4]).on("zoom",ev=>root.attr("transform",ev.transform));
+svg.call(zoom).on("dblclick.zoom",null);
+svg.on("click",()=>{ if(locked){ locked=null; clearFocus(); renderDetail(null); updateStats(); } });
+
+/* bus band */
+root.append("rect").attr("class","busband")
+  .attr("x",-80).attr("width",160).attr("y",yMin).attr("height",yMax-yMin).attr("rx",16);
+root.append("text").attr("class","buslabel").attr("text-anchor","middle")
+  .attr("transform",`translate(0,${yMin-16})`).text("event-broker bus");
+root.append("text").attr("class","collabel").attr("text-anchor","middle")
+  .attr("x",-COLX).attr("y",yMin-14).text("producers");
+root.append("text").attr("class","collabel").attr("text-anchor","middle")
+  .attr("x",COLX).attr("y",yMin-14).text("destinations");
+
+/* ---------- edges ---------- */
+function edgePath(e){
+  const s=nodeById.get(e.source), t=nodeById.get(e.target);
+  const x0=s.x+s.w/2, y0=s.y, x1=t.x-t.w/2, y1=t.y;
+  if(e.kind==="bulk"){
+    // bulk flows bypass the bus: dip under the band
+    const dip = yMax + 40 + (Math.abs(y0)%5)*10;
+    return `M${x0},${y0} C${x0+170},${y0} ${-220},${dip} 0,${dip} S${x1-170},${y1} ${x1},${y1}`;
+  }
+  const mx=(x0+x1)/2;
+  return `M${x0},${y0} C${mx},${y0} ${mx},${y1} ${x1},${y1}`;
+}
+const gLink = root.append("g");
+const link = gLink.selectAll("path").data(edges).join("path")
+  .attr("class",e=>`link ${e.kind}${e.live?"":" dead"}`)
+  .attr("stroke",e=>colorOf(nodeById.get(e.target)))
+  .attr("d",edgePath);
+
+/* ---------- nodes ---------- */
+const gNode = root.append("g");
+const node = gNode.selectAll("g").data(DATA.nodes).join("g")
+  .attr("class",d=>`node${d.enabled?"":" dead"}`)
+  .attr("transform",d=>`translate(${d.x},${d.y})`);
+node.append("rect")
+  .attr("x",d=>-d.w/2).attr("y",d=>-d.h/2).attr("width",d=>d.w).attr("height",d=>d.h)
+  .attr("rx",d=>d.kind==="producer"?d.h/2:6)
+  .attr("stroke",d=>colorOf(d));
+node.append("text").attr("text-anchor","middle")
+  .attr("fill",d=>colorOf(d)).style("font-size",d=>d.fs+"px").style("font-weight",600)
+  .text(d=>d.label);
+
+/* ---------- focus ---------- */
+let locked=null;
+function setFocus(d){
+  const keep=nbr.get(d.id);
+  node.classed("faded",n=>!(n.id===d.id||keep.has(n.id)));
+  link.classed("faded",e=>!(e.source===d.id||e.target===d.id))
+      .classed("hot",e=>(e.source===d.id||e.target===d.id))
+      .filter(e=>e.source===d.id||e.target===d.id).raise();
+}
+function setEdgeFocus(e){
+  node.classed("faded",n=>!(n.id===e.source||n.id===e.target));
+  link.classed("faded",l=>l!==e).classed("hot",l=>l===e);
+}
+function clearFocus(){
+  node.classed("faded",false);
+  link.classed("faded",false).classed("hot",false);
+  applyFilter();
+}
+
+/* ---------- tooltip ---------- */
+const tip=d3.select("#tip");
+function esc(s){ return (s||"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+function tipHtml(h,ev){ tip.html(h).style("opacity",1); moveTip(ev); }
+function moveTip(ev){
+  const b=stage.getBoundingClientRect();
+  let x=ev.clientX-b.left+14, y=ev.clientY-b.top+14;
+  const tw=tip.node().offsetWidth, th=tip.node().offsetHeight;
+  if(x+tw>W) x=ev.clientX-b.left-tw-14;
+  if(y+th>H) y=ev.clientY-b.top-th-14;
+  tip.style("left",x+"px").style("top",y+"px");
+}
+function hideTip(){ tip.style("opacity",0); }
+
+node.on("mouseover",(ev,d)=>{ if(!locked){ setFocus(d); renderDetail(d); updateStats(); }
+    const sub = d.kind==="producer" ? VIA_LABEL[d.via]||d.via : d.type;
+    tipHtml(`<div class="t-name" style="color:${colorOf(d)}">${d.label}</div>
+      <div class="t-sub">${d.kind} · ${esc(sub)}${d.enabled?"":" · disabled"}</div>
+      <div class="t-sub">${edgesOf.get(d.id).length} flow${edgesOf.get(d.id).length===1?"":"s"}</div>`,ev); })
+  .on("mousemove",moveTip)
+  .on("mouseout",()=>{ hideTip(); if(!locked){ clearFocus(); renderDetail(null); updateStats(); } })
+  .on("click",(ev,d)=>{ ev.stopPropagation(); locked=d; setFocus(d); renderDetail(d); updateStats(); });
+
+link.on("mouseover",(ev,e)=>{ if(!locked){ setEdgeFocus(e); }
+    tipHtml(`<div class="t-name">${esc(e.name)}</div>
+      <div class="t-sub">${nodeById.get(e.source).label} → ${nodeById.get(e.target).label}${e.live?"":" · paused"}</div>
+      <div class="t-sub">${(e.events||[]).map(esc).join(", ")}</div>`,ev); })
+  .on("mousemove",moveTip)
+  .on("mouseout",()=>{ hideTip(); if(!locked){ clearFocus(); } });
+
+/* ---------- detail panel ---------- */
+const detail=d3.select("#detail");
+function renderDetail(d){
+  if(!d){
+    detail.html(`<p class="hint">Hover to trace a flow; click to lock and inspect. Pills are <b>producers</b> (coloured by how they publish), cards are <b>destinations</b> (coloured by delivery type).</p>
+      <p class="hint"><b>Solid</b> edges are subscriptions; <b>dotted</b> is the warehouse catch-all fan; <b>dashed</b> edges are bulk feeds that bypass the bus straight into the landing leg. Anything <b>dashed-bordered or faint</b> is declared but <code>enabled: false</code>: the sketched estate.</p>
+      <p class="hint">Generated from <code>broker/${DATA.env}/</code> on every publish, so this always matches main.</p>`);
+    return;
+  }
+  const col=colorOf(d);
+  let h=`<div class="d-title"><span class="name" style="color:${col}">${d.label}</span>
+    <span class="badge ${d.enabled?"on":"off"}">${d.enabled?"enabled":"disabled"}</span></div>`;
+  if(d.description) h+=`<p class="d-desc">${esc(d.description)}</p>`;
+  h+=`<dl class="meta">`;
+  if(d.kind==="producer"){
+    h+=`<dt>publishes via</dt><dd>${VIA_LABEL[d.via]||d.via}</dd>`;
+    if(d.auth_scheme) h+=`<dt>vendor auth</dt><dd><span class="chip">${esc(d.auth_scheme)}</span></dd>`;
+    if(d.webhook_source) h+=`<dt>legacy bridge</dt><dd><span class="chip">${esc(d.webhook_source)}</span></dd>`;
+    h+=`<dt>events</dt><dd>${(d.emits||[]).length}</dd>`;
+  } else {
+    h+=`<dt>type</dt><dd>${d.type}</dd>`;
+    const tgt = d.endpoint||d.queue_arn||d.function_arn||d.stream;
+    if(tgt) h+=`<dt>target</dt><dd><span class="chip">${esc(tgt)}</span></dd>`;
+    if(d.rate_limit) h+=`<dt>rate limit</dt><dd>${d.rate_limit}/s</dd>`;
+  }
+  h+=`</dl>`;
+
+  if(d.kind==="producer" && (d.emits||[]).length){
+    h+=`<div class="rel-head">Emits</div><ul class="emits">`;
+    d.emits.forEach(e=>{
+      h+=`<li><span class="en">${esc(e.event)}</span><span class="lane ${e.lane}">${e.lane}</span>`;
+      if(e.description) h+=`<div class="ed">${esc(e.description)}</div>`;
+      if(e.landing) h+=`<div class="lt">→ ${esc(e.landing)}</div>`;
+      h+=`</li>`;
+    });
+    h+=`</ul>`;
+  }
+  const rows = edgesOf.get(d.id);
+  if(rows.length){
+    h+=`<div class="rel-head">${d.kind==="producer"?"Routes to":"Fed by"} (${rows.length})</div><ul class="rel">`;
+    rows.forEach(e=>{
+      const other = nodeById.get(d.kind==="producer"?e.target:e.source);
+      h+=`<li data-go="${other.id}"><span class="nm" style="color:${colorOf(other)}">${other.label}</span>
+        ${e.live?"":'<span class="offtag">paused</span>'}
+        <div class="ev">${esc(e.name)}${e.tier?` · tier ${e.tier}`:""}${e.owner?` · ${esc(e.owner)}`:""}</div>
+        <div class="ev">${(e.events||[]).map(esc).join(", ")}</div></li>`;
+    });
+    h+=`</ul>`;
+  }
+  detail.html(h);
+  detail.selectAll("[data-go]").on("click",function(ev){
+    ev.stopPropagation();
+    const g=nodeById.get(this.getAttribute("data-go"));
+    if(g){ locked=g; setFocus(g); renderDetail(g); updateStats(); }
+  });
+}
+
+/* ---------- controls ---------- */
+const active = { liveOnly:false };
+VIAS.forEach(v=>active["v:"+v]=true); DTYPES.forEach(t=>active["t:"+t]=true);
+function buildControls(){
+  let h=`<div class="c-title">Producers: publish via</div><div class="legend">`;
+  VIAS.forEach(v=>{
+    const n=producers.filter(p=>p.via===v).length; if(!n) return;
+    h+=`<div class="lg" data-k="v:${v}"><span class="sw" style="border-color:${cssVar("--"+v)};background:${cssVar("--"+v)}22"></span>${VIA_LABEL[v]}<span class="ct">${n}</span></div>`;
+  });
+  h+=`</div><div class="c-title">Destinations: type</div><div class="legend">`;
+  DTYPES.forEach(t=>{
+    const n=dests.filter(d=>d.type===t).length; if(!n) return;
+    h+=`<div class="lg" data-k="t:${t}"><span class="sw" style="border-color:${cssVar("--"+t)};background:${cssVar("--"+t)}22"></span>${t}<span class="ct">${n}</span></div>`;
+  });
+  h+=`</div><div class="c-title">Edges</div><div class="edgekey">
+      <span><i class="e-sub"></i> subscription</span>
+      <span><i class="e-cat"></i> warehouse catch-all</span>
+      <span><i class="e-blk"></i> bulk feed (bypasses the bus)</span>
+      <span><i class="e-off"></i> declared, enabled: false</span>
+    </div>
+    <div class="toggles">
+      <span class="tg" data-act="live">Live only</span>
+      <span class="tg" data-act="fit">Fit</span>
+      <span class="tg" data-act="reset">Reset</span>
+    </div>`;
+  document.getElementById("controls").innerHTML=h;
+  d3.selectAll(".lg").on("click",function(){
+    const k=this.getAttribute("data-k"); active[k]=!active[k];
+    this.classList.toggle("off",!active[k]); applyFilter();
+  });
+  d3.selectAll(".tg[data-act]").on("click",function(){
+    const a=this.getAttribute("data-act");
+    if(a==="live"){ active.liveOnly=!active.liveOnly; this.classList.toggle("on",active.liveOnly); applyFilter(); }
+    if(a==="fit") fitView();
+    if(a==="reset"){ Object.keys(active).forEach(k=>active[k]= k==="liveOnly"?false:true); locked=null; searchEl.value=""; buildControls(); clearFocus(); renderDetail(null); fitView(); }
+  });
+}
+function visible(n){
+  if(active.liveOnly && !n.enabled) return false;
+  return n.kind==="producer" ? active["v:"+n.via] : active["t:"+n.type];
+}
+function applyFilter(){
+  node.style("display",n=>visible(n)?null:"none");
+  link.style("display",e=>{
+    if(active.liveOnly && !e.live) return "none";
+    return (visible(nodeById.get(e.source))&&visible(nodeById.get(e.target)))?null:"none";
+  });
+  updateStats();
+}
+
+/* ---------- fit / search / stats ---------- */
+function fitView(){
+  const vis=DATA.nodes.filter(visible);
+  if(!vis.length){
+    svg.call(zoom.transform, d3.zoomIdentity.translate(W/2,H/2).scale(0.8));
+    return;
+  }
+  const x0=-COLX-260, x1=COLX+260, y0=yMin-60, y1=yMax+110;
+  const k=Math.min(2.5, 0.92/Math.max((x1-x0)/W,(y1-y0)/H));
+  svg.transition().duration(500).call(zoom.transform,
+    d3.zoomIdentity.translate(W/2,H/2).scale(k).translate(-(x0+x1)/2,-(y0+y1)/2));
+}
+const searchEl=document.getElementById("search");
+searchEl.addEventListener("input",()=>{
+  const q=searchEl.value.trim().toLowerCase();
+  if(!q){ if(!locked) clearFocus(); node.classed("faded",false); applyFilter(); return; }
+  const hit = n => n.label.toLowerCase().includes(q) ||
+    (n.kind==="producer" && (n.emits||[]).some(e=>e.event.toLowerCase().includes(q)));
+  const hset=new Set(DATA.nodes.filter(n=>visible(n)&&hit(n)).map(n=>n.id));
+  node.classed("faded",n=>!hset.has(n.id));
+  link.classed("faded",e=>!(hset.has(e.source)||hset.has(e.target)));
+  updateStats();
+});
+searchEl.addEventListener("keydown",e=>{ if(e.key==="Escape"){ searchEl.value=""; searchEl.dispatchEvent(new Event("input")); searchEl.blur(); } });
+
+const statsEl=document.getElementById("stats");
+function updateStats(){
+  const q=searchEl.value.trim().toLowerCase();
+  if(q){ statsEl.innerHTML=`filtering for “${esc(q)}”`; return; }
+  const liveP=producers.filter(p=>p.enabled).length, liveD=dests.filter(d=>d.enabled).length;
+  const liveE=edges.filter(e=>e.live).length;
+  statsEl.innerHTML=`<b>${producers.length}</b> producers (<b>${liveP}</b> live) · <b>${dests.length}</b> destinations (<b>${liveD}</b> live) · <b>${edges.length}</b> flows (<b>${liveE}</b> live)`;
+}
+
+/* ---------- boot ---------- */
+buildControls();
+renderDetail(null);
+updateStats();
+fitView();
+window.addEventListener("resize",()=>{ W=stage.clientWidth; H=stage.clientHeight; });
+</script>
+</body>
+</html>

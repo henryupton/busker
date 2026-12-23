@@ -1,0 +1,134 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "busker subscription",
+  "description": "A routing declaration: deliver these events from this producer to that destination. One subscription per file in <broker-dir>/subscriptions/<name>.yml. The file kind a non-engineer can write, since destinations already carry the credentials. Compiles to an EventBridge rule on the producer's source and event types, a target on the destination, an optional input transformer from `payload`, and a dead-letter queue.",
+  "type": "object",
+  "required": [
+    "subscription"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "subscription": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "owner",
+        "tier",
+        "source",
+        "events",
+        "destination"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+          "description": "Kebab-case subscription name, conventionally <destination>-<what>, e.g. 'crm-payment-failed'. Names the compiled rule and DLQ. Must match the filename stem."
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Set false to pause the routing without deleting its file. A subscription is also paused while its destination or producer is disabled. Defaults to true."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why this routing exists: what the consumer does with the event and what breaks if delivery stops. What a reviewer reads before approving, and what a debugger reads at 2am."
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The team that suffers when delivery is late or dead-letters. Answers 'who do I ask before changing this'."
+        },
+        "tier": {
+          "type": "integer",
+          "enum": [
+            1,
+            2
+          ],
+          "description": "Criticality. 1 = someone is actively waiting on the delivery (a transactional email): requires an `escalation` block. 2 = activation, marketing or analytics, where staleness is annoying but not damaging."
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^([a-z][a-z0-9_]*[a-z0-9]|\\*)$",
+          "description": "The producer whose events this consumes; must resolve to <broker-dir>/producers/<name>.yml. \"*\" (every producer) is reserved for the warehouse catch-all."
+        },
+        "events": {
+          "description": "Event types from the producer's `emits` catalogue, or \"*\" for all of them (again reserved for the warehouse catch-all).",
+          "oneOf": [
+            {
+              "const": "*"
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "destination": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$",
+          "description": "Where matched events go; must resolve to <broker-dir>/destinations/<name>.yml. Switching delivery mechanic is a one-word change here once the destination exists."
+        },
+        "payload": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The delivered body, as a flat map of the destination's field names to values. A value starting `$.` is a path into the envelope (e.g. `$.payload.customer.email`), rebased onto the EventBridge detail; any other value is a literal. Substitution only, deliberately: when delivery needs logic, use a lambda destination rather than growing this map. Omit to deliver the envelope verbatim."
+        },
+        "escalation": {
+          "type": "object",
+          "description": "Required for tier 1: who hears about it when delivery fails.",
+          "required": [
+            "owner",
+            "slack_channel"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "owner": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The person or rotation accountable for tier-1 delivery failures."
+            },
+            "slack_channel": {
+              "type": "string",
+              "pattern": "^#.+",
+              "description": "Channel alerts go to, e.g. '#payments-oncall'."
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "tier": {
+                "const": 1
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "name",
+              "description",
+              "owner",
+              "tier",
+              "source",
+              "events",
+              "destination",
+              "escalation"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "$id": "https://github.com/henryupton/busker/schemas/subscription.schema.json"
+}

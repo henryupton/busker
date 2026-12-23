@@ -1,0 +1,6 @@
+destination:
+  name: warehouse
+  description: >-
+    The landing leg. One rule per landing table, derived from the producers' bus emits,
+    delivering to the Firehose streams passed in as landing_targets.
+  type: warehouse
