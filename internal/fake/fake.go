@@ -45,7 +45,16 @@ func (b Bus) Report(_ context.Context, br busker.Broker) (string, error) {
 }
 
 func (b Bus) Publisher(context.Context, busker.Bus) (busker.Publisher, error) {
-	return nil, errors.New("the fake bus can't publish")
+	return publisher{b.Log}, nil
+}
+
+type publisher struct{ log *[]string }
+
+func (p publisher) Publish(_ context.Context, events ...busker.Event) error {
+	for _, e := range events {
+		*p.log = append(*p.log, "publish "+e.Source+" "+e.Type+" "+e.Subject+" "+string(e.Data))
+	}
+	return nil
 }
 
 // Source gives an identity of the given kind.

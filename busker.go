@@ -4,7 +4,6 @@ package busker
 import (
 	"context"
 	"encoding/json"
-	"time"
 )
 
 // Broker is one deployment: the YAML, resolved and ready for a bus module.
@@ -69,17 +68,6 @@ type Endpoint struct {
 	AuthHeader   string `json:"auth_header,omitempty"`
 	Secret       string `json:"secret,omitempty"` // a reference, <store>:<name>
 	MaxPerSecond int    `json:"max_per_second,omitempty"`
-}
-
-// Event is a CloudEvents 1.0 event.
-type Event struct {
-	SpecVersion string          `json:"specversion"`
-	ID          string          `json:"id"`
-	Source      string          `json:"source"`
-	Type        string          `json:"type"`
-	Subject     string          `json:"subject"`
-	Time        time.Time       `json:"time"`
-	Data        json.RawMessage `json:"data"`
 }
 
 type Module interface {

@@ -125,3 +125,34 @@ func TestApplyRefusesAPipeWithoutYes(t *testing.T) {
 		t.Errorf("got %v, applied %q", err, log)
 	}
 }
+
+func TestPublish(t *testing.T) {
+	dir := directory(t, "fake")
+	file := filepath.Join(t.TempDir(), "data.json")
+	if err := os.WriteFile(file, []byte(`{"n":2}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name                          string
+		source, eventType, data, want string
+		err                           string
+	}{
+		{"published", "billing", "invoice_paid", `{"n":1}`, `publish billing invoice_paid inv-1 {"n":1}`, ""},
+		{"from a file", "billing", "invoice_paid", "@" + file, `publish billing invoice_paid inv-1 {"n":2}`, ""},
+		{"unknown source", "shop", "invoice_paid", "{}", "", `source "shop" has no file in sources/`},
+		{"undeclared type", "billing", "refunded", "{}", "", `source "billing" doesn't declare event "refunded"`},
+		{"not JSON", "billing", "invoice_paid", "{", "", "--data isn't valid JSON"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			log = nil
+			out, err := run(t, "", "publish", dir, "--source", tt.source, "--type", tt.eventType, "--subject", "inv-1", "--data", tt.data)
+			if (err == nil) != (tt.err == "") || (err != nil && err.Error() != tt.err) {
+				t.Errorf("got error %v, want %q", err, tt.err)
+			}
+			if got := strings.Join(log, "; "); got != tt.want || (tt.err == "") != strings.HasPrefix(out, "Published event ") {
+				t.Errorf("published %q, want %q; printed %q", got, tt.want, out)
+			}
+		})
+	}
+}
