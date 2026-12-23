@@ -13,18 +13,26 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/internal/engine"
+	"github.com/henryupton/busker/internal/worker"
 )
 
 func planCommand() *cobra.Command {
-	return &cobra.Command{
+	var workerFile string
+	cmd := &cobra.Command{
 		Use:   "plan <directory>",
 		Short: "Show what apply would change",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, _, err := plan(cmd, args[0], false)
+			_, _, err := plan(cmd, args[0], false, workers(workerFile))
 			return err
 		},
 	}
+	workerFlag(cmd, &workerFile)
+	return cmd
+}
+
+func workerFlag(cmd *cobra.Command, file *string) {
+	cmd.Flags().StringVar(file, "worker-binary", "", "a Linux build of this busker, for a bus that needs one to deliver events")
 }
 
 func applyCommand() *cobra.Command {
@@ -38,11 +46,16 @@ func destroyCommand() *cobra.Command {
 // changing adds the arguments and behaviour that apply and destroy share.
 func changing(cmd *cobra.Command, teardown bool) *cobra.Command {
 	var yes, allowDataLoss bool
+	var workerFile string
+	if !teardown {
+		workerFlag(cmd, &workerFile)
+	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "don't ask before applying")
 	cmd.Flags().BoolVar(&allowDataLoss, "allow-data-loss", false, "allow removing resources that hold events")
 	cmd.Args = cobra.ExactArgs(1)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		b, steps, err := plan(cmd, args[0], teardown)
+		find := workers(workerFile)
+		b, steps, err := plan(cmd, args[0], teardown, find)
 		if err != nil {
 			return err
 		}
@@ -57,6 +70,11 @@ func changing(cmd *cobra.Command, teardown bool) *cobra.Command {
 		}
 		if !yes {
 			if err := confirm(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout()); err != nil {
+				return err
+			}
+		}
+		if b.Worker.Version != "" {
+			if b.Worker, err = find.Fetch(cmd.Context(), b.Worker); err != nil {
 				return err
 			}
 		}
@@ -85,12 +103,18 @@ func changing(cmd *cobra.Command, teardown bool) *cobra.Command {
 }
 
 // plan checks the directory, works out the changes and prints them.
-func plan(cmd *cobra.Command, dir string, teardown bool) (busker.Broker, []engine.Step, error) {
+func plan(cmd *cobra.Command, dir string, teardown bool, find worker.Finder) (busker.Broker, []engine.Step, error) {
 	_, b, err := load(dir)
 	if err != nil {
 		return b, nil, err
 	}
 	b.Teardown = teardown
+	bus, _ := busker.LookupBus(b.Bus.Driver) // load has checked it exists
+	if _, ok := bus.(busker.Consumer); ok && !teardown {
+		if b.Worker, err = find.Find(); err != nil {
+			return b, nil, err
+		}
+	}
 	steps, err := engine.Plan(cmd.Context(), b)
 	if err != nil {
 		return b, nil, err

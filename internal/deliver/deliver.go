@@ -33,7 +33,12 @@ func New(routes []busker.Route) (*Deliverer, error) {
 }
 
 // Deliver is a busker.DeliverFunc.
-func (d *Deliverer) Deliver(ctx context.Context, route string, event []byte) error {
+func (d *Deliverer) Deliver(ctx context.Context, route string, event []byte) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("busker crashed: %v", p) // so the event is dead-lettered, and the rest carry on
+		}
+	}()
 	r, ok := d.routes[route]
 	if !ok {
 		return fmt.Errorf("there's no subscription %q", route)
