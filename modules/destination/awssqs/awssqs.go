@@ -14,7 +14,7 @@ func init() { busker.RegisterDestination("aws-sqs", Destination{}) }
 type Destination struct{}
 
 type Config struct {
-	ARN string `json:"arn"`
+	ARN string `json:"arn" jsonschema_description:"The ARN of a queue you already have."`
 }
 
 var queueARN = regexp.MustCompile(`^arn:aws[a-z-]*:sqs:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]+(\.fifo)?$`)

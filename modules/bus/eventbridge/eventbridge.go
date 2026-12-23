@@ -23,8 +23,8 @@ type Bus struct {
 
 // Config names the account so that check works offline and plan can refuse the wrong credentials.
 type Config struct {
-	Region    string `json:"region"`
-	AccountID string `json:"account_id"`
+	Region    string `json:"region" jsonschema_description:"The AWS Region to create the bus in."`
+	AccountID string `json:"account_id" jsonschema_description:"The AWS account to create the bus in. busker stops if your credentials belong to another one."`
 }
 
 var (

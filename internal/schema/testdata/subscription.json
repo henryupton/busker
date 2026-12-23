@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "subscription": {
+      "additionalProperties": false,
+      "properties": {
+        "attempts": {
+          "default": 5,
+          "description": "Deliveries to try before an event is dead-lettered.",
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "description": {
+          "description": "What it is, for people reading the file.",
+          "type": "string"
+        },
+        "destination": {
+          "description": "The destination to deliver to.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "description": "false pauses the subscription. It starts from new events when it's turned back on.",
+          "type": "boolean"
+        },
+        "events": {
+          "description": "The event types to deliver, or \"*\" for all of them.",
+          "oneOf": [
+            {
+              "const": "*"
+            },
+            {
+              "items": {
+                "minLength": 1,
+                "not": {
+                  "const": "*"
+                },
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array",
+              "uniqueItems": true
+            }
+          ]
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "Free-form pairs, copied to cloud tags where the service supports them.",
+          "propertyNames": {
+            "not": {
+              "pattern": "^busker[:-]"
+            }
+          },
+          "type": "object"
+        },
+        "name": {
+          "description": "Matches the filename. Lowercase letters, digits and single hyphens.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "ordered": {
+          "default": false,
+          "description": "true delivers events with the same source and subject in the order they were published.",
+          "type": "boolean"
+        },
+        "payload": {
+          "additionalProperties": {
+            "if": {
+              "pattern": "^\\$\\.",
+              "type": "string"
+            },
+            "then": {
+              "pattern": "^\\$(\\.[A-Za-z0-9_-]+)+$"
+            },
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "The delivered body. A value starting $. is a dot path into the event, and anything else is a literal. Leave payload out to deliver the whole event.",
+          "type": "object"
+        },
+        "source": {
+          "description": "The source to deliver from, or \"*\" for each declared source.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "events",
+        "destination"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "subscription"
+  ],
+  "title": "busker subscription",
+  "type": "object"
+}

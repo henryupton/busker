@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -169,5 +170,15 @@ func TestTopology(t *testing.T) {
 	}
 	if _, err := run(t, "", "topology", directory(t, "nats"), "--out", filepath.Join(t.TempDir(), "x")); err == nil {
 		t.Error("drew a broker that doesn't pass check")
+	}
+}
+
+func TestSchema(t *testing.T) {
+	out, err := run(t, "", "schema", "bus")
+	if err != nil || !json.Valid([]byte(out)) || !strings.Contains(out, `"broken"`) {
+		t.Errorf("got %v, and the schema doesn't list the drivers built in:\n%s", err, out)
+	}
+	if _, err := run(t, "", "schema", "topic"); err == nil {
+		t.Error("printed a schema for a kind that doesn't exist")
 	}
 }

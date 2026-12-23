@@ -14,7 +14,7 @@ func init() { busker.RegisterSource("aws-iam", Source{}) }
 type Source struct{}
 
 type Config struct {
-	RoleARN string `json:"role_arn"`
+	RoleARN string `json:"role_arn" jsonschema_description:"The ARN of the IAM role that publishes as this source."`
 }
 
 // Wildcards are left out, because they'd let other roles publish as this source.

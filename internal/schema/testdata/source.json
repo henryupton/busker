@@ -1,0 +1,142 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "source": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "driver": {
+                "const": "fake"
+              }
+            },
+            "required": [
+              "driver"
+            ]
+          },
+          "then": {
+            "properties": {
+              "with": {
+                "additionalProperties": false,
+                "properties": {
+                  "role_arn": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "role_arn"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "with"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "driver": {
+                "const": "plain"
+              }
+            },
+            "required": [
+              "driver"
+            ]
+          },
+          "then": {
+            "properties": {
+              "with": {
+                "maxProperties": 0,
+                "type": "object"
+              }
+            }
+          }
+        }
+      ],
+      "properties": {
+        "description": {
+          "description": "What it is, for people reading the file.",
+          "type": "string"
+        },
+        "driver": {
+          "description": "The module that handles this item.",
+          "enum": [
+            "fake",
+            "plain"
+          ]
+        },
+        "enabled": {
+          "default": true,
+          "description": "false stops the source from publishing, and pauses subscriptions that only use this source.",
+          "type": "boolean"
+        },
+        "events": {
+          "description": "The event types this source publishes.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "description": "What happened.",
+                "type": "string"
+              },
+              "type": {
+                "description": "The event's type, such as invoice_paid.",
+                "minLength": 1,
+                "not": {
+                  "const": "*"
+                },
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "labels": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "description": "Free-form pairs, copied to cloud tags where the service supports them.",
+          "propertyNames": {
+            "not": {
+              "pattern": "^busker[:-]"
+            }
+          },
+          "type": "object"
+        },
+        "name": {
+          "description": "Matches the filename. Events carry it as their source. Lowercase letters, digits and single hyphens.",
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "type": "string"
+        },
+        "with": {
+          "description": "The driver's own settings.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "driver",
+        "events"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "source"
+  ],
+  "title": "busker source",
+  "type": "object"
+}

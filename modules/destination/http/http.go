@@ -15,15 +15,15 @@ func init() { busker.RegisterDestination("http", Destination{}) }
 type Destination struct{}
 
 type Config struct {
-	URL          string `json:"url"`
-	Auth         *Auth  `json:"auth,omitempty"`
-	MaxPerSecond *int   `json:"max_per_second,omitempty"`
+	URL          string `json:"url" jsonschema_description:"The https:// address each event is POSTed to."`
+	Auth         *Auth  `json:"auth,omitempty" jsonschema_description:"A secret to send in a request header."`
+	MaxPerSecond *int   `json:"max_per_second,omitempty" jsonschema:"minimum=1" jsonschema_description:"The most requests to send each second. Needs a bus with the rate-limit capability."`
 }
 
 // Auth sends a secret in a request header. Secret is a reference, never the value.
 type Auth struct {
-	Header string `json:"header"`
-	Secret string `json:"secret"`
+	Header string `json:"header" jsonschema_description:"The header to send it in, such as Api-Key."`
+	Secret string `json:"secret" jsonschema_description:"Where the secret is kept, such as aws-secretsmanager:crm/api-key. Never the secret itself."`
 }
 
 var (
