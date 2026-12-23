@@ -1,6 +1,6 @@
 # busker design
 
-**Status:** agreed. The current release, `v0.1.0`, is an EventBridge-only version built on Terraform. This design replaces it.
+**Status:** the core and the EventBridge bus are built. Pub/Sub, Kinesis and MSK are designed here and [planned](#delivery-order).
 
 busker is a language for brokering events. You declare who publishes, where events can go and which events go where. A bus module turns that into working infrastructure, and you choose the bus: Amazon EventBridge, Google Cloud Pub/Sub, Amazon Kinesis Data Streams or Amazon MSK.
 
@@ -23,101 +23,18 @@ busker is a language for brokering events. You declare who publishes, where even
 
 ## The language
 
-A deployment is one directory with one bus.
+A deployment is one directory with one bus: a `bus.yml`, and a file for each source, destination and subscription. [The language](language.md) describes each field.
 
-```text
-broker/
-  bus.yml
-  sources/<name>.yml
-  destinations/<name>.yml
-  subscriptions/<name>.yml
-```
+- `driver` picks a module, and `with` holds settings that only that module reads.
+- `labels` are free-form. busker copies them to cloud tags and doesn't interpret them.
+- Turning an item off keeps its streams, topics and dead-letter queues, so their events are kept.
+- `busker check` fails if a subscription asks for something the bus can't do, such as `ordered`.
 
-```yaml
-# bus.yml
-bus:
-  name: prod
-  driver: kinesis
-  retention: 7d
-  with:
-    region: ap-southeast-2
-```
-
-```yaml
-# sources/billing.yml
-source:
-  name: billing
-  description: The billing service.
-  driver: aws-iam
-  with:
-    role_arn: arn:aws:iam::111111111111:role/billing
-  events:
-  - type: invoice_paid
-    description: A customer paid an invoice.
-```
-
-```yaml
-# destinations/crm.yml
-destination:
-  name: crm
-  description: The CRM's events API.
-  driver: http
-  with:
-    url: https://crm.example.com/events
-    auth:
-      header: Api-Key
-      secret: aws-secretsmanager:crm/api-key
-```
-
-```yaml
-# subscriptions/crm-invoice-paid.yml
-subscription:
-  name: crm-invoice-paid
-  description: Puts paid invoices on the customer's timeline.
-  source: billing
-  events: [invoice_paid]
-  destination: crm
-  ordered: true
-  attempts: 5
-  payload:
-    email: $.data.customer.email
-    event_name: invoice_paid
-  labels:
-    owner: lifecycle
-```
-
-| Field | On | Meaning |
-|---|---|---|
-| `name` | all | Lowercase letters, digits and single hyphens. Matches the filename, except in `bus.yml`, where it names the deployment (20 characters at most) |
-| `driver`, `with` | bus, source, destination | The module, and the settings only that module reads |
-| `enabled` | source, destination, subscription | `false` stops publishing and delivery for the item and for subscriptions that use it. Streams, topics and dead-letter queues stay, so their events are kept |
-| `labels` | all | Free-form pairs, copied to cloud tags where the service supports them. busker doesn't interpret them. Keys starting `busker:` or `busker-` are reserved |
-| `retention` | bus | Whole days the bus keeps events for replay. Defaults to `7d`. Each module validates its own range |
-| `events` | source | The event types this source publishes |
-| `source`, `events` | subscription | What to deliver. `*` in `source` means each declared source, and `*` in `events` means no type filter |
-| `ordered` | subscription | `true` delivers events with the same `source` and `subject` in the order they were published. Defaults to `false`. `busker check` fails if the bus can't do it |
-| `attempts` | subscription | Deliveries to try before dead-lettering. Defaults to 5 |
-| `payload` | subscription | The delivered body. Values starting `$.` are dot paths into the event, and other values are literals. A path that finds nothing leaves its field out. Omit `payload` to deliver the whole event |
-
-### Source drivers
-
-A source driver answers one question: which identity may publish as this source? The built-in ones are `aws-iam` and `gcp-service-account`.
-
-A webhook receiver fits the same model. Give its identity to each vendor source it publishes for, and it needs no special support.
+A source driver answers one question: which identity may publish as this source? The built-in ones are `aws-iam` and `gcp-service-account`. A webhook receiver fits the same model. Give its identity to each vendor source it publishes for, and it needs no special support.
 
 ## The event
 
-Events are [CloudEvents 1.0](https://cloudevents.io) in JSON. Any system can publish using its own language's cloud SDK, because the message format is the interface. `busker.Publisher` is a Go convenience over it.
-
-| Attribute | Required | Meaning |
-|---|---|---|
-| `id` | yes | Unique per source. Consumers use it to spot duplicates |
-| `source` | yes | The source's `name` |
-| `type` | yes | One of the source's declared event types |
-| `subject` | yes | What the event is about, such as an invoice ID. It's the ordering key |
-| `time` | yes | When it happened |
-| `data` | yes | The body |
-| `datacontenttype` | no | Always JSON for now, so `application/json` |
+Events are [CloudEvents 1.0](https://cloudevents.io) in JSON, with [these attributes](language.md#the-event). Any system can publish using its own language's cloud SDK, because the message format is the interface. `busker.Publisher` is a Go convenience over it.
 
 `Publisher` keeps events with the same subject in the order you give them. If the bus refuses one, those behind it wait, and if it runs out of retries they aren't sent.
 
@@ -233,31 +150,7 @@ Modules don't know about each other. A source yields a **principal** and a desti
 
 ### Writing a module
 
-A module is a Go package that registers itself:
-
-```go
-package nats
-
-import "github.com/henryupton/busker"
-
-func init() { busker.RegisterBus("nats", Bus{}) }
-```
-
-To use it, build your own busker:
-
-```go
-package main
-
-import (
-	_ "github.com/acme/busker-nats"
-	_ "github.com/henryupton/busker/modules" // the built-ins
-	"github.com/henryupton/busker/cli"
-)
-
-func main() { cli.Main() }
-```
-
-The built-in modules register the same way, and the standard binary is this file without the first import. A module that doesn't match the interfaces fails to compile.
+A module is a Go package that registers itself, and a custom busker is a `main.go` that imports it. The built-in modules register the same way. A module that doesn't match the interfaces fails to compile. See [Writing a module](modules.md).
 
 ## Resource management
 
@@ -361,13 +254,7 @@ Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish 
 
 ### Limits to know about
 
-- **EventBridge:** the module uses the [Custom Event Bus](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-what-is.html) that AWS released in September 2026, which has ordering and retention built in. AWS now calls the older rules-and-targets bus "Classic", and busker doesn't support it. The new bus isn't in [every Region](https://docs.aws.amazon.com/eventbridge/latest/userguide/feature-availability.html).
-- **EventBridge settings:** `with:` needs `region` and `account_id`. busker stops if your credentials belong to another account.
-- **EventBridge bus quota:** an account can have [five buses per Region](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html) until you ask AWS for more, and each deployment uses one.
-- **EventBridge sizes:** a subscription's filter can be 4,096 bytes and its converted `payload` 8,192 characters. `busker check` enforces both.
-- **EventBridge changes:** AWS can't change a subscriber's destination or ordering in place. busker creates the new subscriber before deleting the old one, so events published during the change aren't missed, though some can arrive twice. An event the old subscriber was still retrying isn't delivered. It stays on the bus until retention ends.
-- **EventBridge ordering to a queue:** an ordered subscription to `aws-sqs` needs a FIFO queue, which `busker check` enforces.
-- **Publishers in another AWS account:** their account must also allow the role to publish. busker prints the policy they need.
+- **EventBridge:** see [its own page](eventbridge.md#limits).
 - **Kinesis:** each shard allows [five reads a second](https://docs.aws.amazon.com/streams/latest/dev/kinesis-record-processor-additional-considerations.html), shared between its readers. `busker check` allows five subscriptions per source, or up to 20 with `enhanced_fan_out: true`.
 - **MSK:** you bring a provisioned cluster running [Kafka 3.6 or later](https://docs.aws.amazon.com/msk/latest/developerguide/msk-topic-operations-information.html) with IAM authentication. MSK Serverless isn't supported, because AWS's topic API doesn't cover it. Lambda also needs a network path from the cluster's VPC.
 - **MSK worker crashes:** the worker handles its own delivery failures, but a crash or timeout is retried by Lambda. Limiting those retries needs [provisioned pollers](https://docs.aws.amazon.com/lambda/latest/dg/kafka-retry-configurations.html), so the module turns them on.
@@ -383,7 +270,7 @@ Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish 
 | `busker destroy <dir>` | Removes everything the deployment owns. Needs `--allow-data-loss` if anything holds events |
 | `busker publish <dir> --source --type --subject --data` | Publishes one event, for testing |
 | `busker topology <dir> --out` | Writes the HTML map of sources, destinations and subscriptions |
-| `busker schema` | Prints JSON Schema for editors, including the config of each compiled-in module |
+| `busker schema <kind>` | Prints JSON Schema for editors, including the config of each compiled-in module |
 | `busker worker` | Runs the delivery worker. The platform calls this |
 
 ## Testing
@@ -398,9 +285,12 @@ busker.go              public types, interfaces and registration
 cli/                   commands
 reconcile/             the optional toolkit
 conformance/           the suite any bus module can run
-internal/config/       YAML to Broker
+internal/config/       reads the YAML
+internal/compile/      YAML to Broker
+internal/engine/       plans and applies across modules
 internal/deliver/      mapping, sending and retries
 internal/topology/     the HTML map
+internal/schema/       JSON Schema for editors
 modules/bus/           eventbridge, pubsub, kinesis, msk
 modules/destination/   http, awssqs, awsfirehose
 modules/source/        awsiam, gcpserviceaccount
@@ -417,8 +307,6 @@ cmd/busker/            the standard binary
 | `v0.5.0` | MSK |
 
 The module interfaces can change until `v0.3.0`, when two very different buses have passed the same suite. Pub/Sub comes second so that a wrong assumption shows up early.
-
-The Python package and Terraform modules are removed in `v0.2.0`. The topology page and the example carry over.
 
 ## Decisions
 

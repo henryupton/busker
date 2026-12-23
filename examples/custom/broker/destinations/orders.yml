@@ -1,0 +1,5 @@
+destination:
+  name: orders
+  driver: internal-api
+  with:
+    service: orders

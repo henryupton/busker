@@ -1,0 +1,6 @@
+subscription:
+  name: orders-invoice-paid
+  description: Ships an order once its invoice is paid.
+  source: billing
+  events: [invoice_paid]
+  destination: orders

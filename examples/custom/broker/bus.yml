@@ -1,0 +1,7 @@
+bus:
+  name: example
+  driver: eventbridge
+  retention: 7d
+  with:
+    region: ap-southeast-2
+    account_id: "111111111111"

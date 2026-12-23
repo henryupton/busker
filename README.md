@@ -1,107 +1,162 @@
 # busker
 
-Declarative event routing on Amazon EventBridge. You describe who publishes events, where they can be delivered and which events go where, one small YAML file per item, and two Terraform modules compile that into an EventBridge bus, publish permissions, rules, API destinations and dead-letter queues.
+busker is a language for brokering events. You declare who publishes events, where they can be delivered and which go where, in small YAML files. busker creates the infrastructure to do it.
 
 ```yaml
-# broker/subscriptions/crm-payment-failed.yml
+# subscriptions/crm-payment-failed.yml
 subscription:
   name: crm-payment-failed
-  description: Tell the CRM about failed payments so dunning emails go out quickly.
-  owner: lifecycle
-  tier: 2
+  description: Starts the CRM's failed payment emails.
   source: stripe
   events: [invoice.payment_failed]
   destination: crm
   payload:
-    email: $.payload.data.object.customer_email
-    eventName: payment_failed
+    email: $.data.customer_email
+    event_name: payment_failed
 ```
 
-A subscription file like this one needs no AWS knowledge to write, because the destination file already holds the endpoint and credentials.
+Writing that file needs no cloud knowledge. The `crm` destination already holds the address and says where its secret is kept, and `stripe` says who may publish.
 
-## What ships
+The YAML doesn't depend on the bus. A module turns it into working infrastructure, and you can write your own.
 
-| Piece | Path | Does |
-|---|---|---|
-| Config module | `modules/config` | Reads a broker directory, drops disabled items, compiles payload reshapes into EventBridge input transformers |
-| Bus module | `modules/bus` | Creates the bus, a 30-day archive, publish policies, API destinations, subscription rules, DLQs and landing rules |
-| JSON Schemas | `src/busker/schemas` | One per file kind, for editors and CI |
-| `busker` CLI | `src/busker` | Validates a broker directory, renders a topology page, exports what the landing leg expects |
+| Bus | Status |
+|---|---|
+| Amazon EventBridge (the 2026 Custom Event Bus) | Works |
+| Google Cloud Pub/Sub, Amazon Kinesis Data Streams, Amazon MSK | [Planned](docs/design.md#delivery-order) |
 
 ## Install
 
-Terraform 1.6 or later and the AWS provider 5.x. Call the modules by git ref:
-
-```hcl
-module "config" {
-  source           = "git::https://github.com/henryupton/busker.git//modules/config?ref=v0.1.0"
-  source_directory = "${path.module}/broker"
-  bus_name         = "events"
-}
-
-module "bus" {
-  source = "git::https://github.com/henryupton/busker.git//modules/bus?ref=v0.1.0"
-
-  name                      = "events"
-  aws_account_id            = data.aws_caller_identity.current.account_id
-  producers                 = module.config.producers
-  destinations              = module.config.destinations
-  subscriptions             = module.config.subscriptions
-  subscription_transformers = module.config.subscription_transformers
-}
-```
-
-The CLI needs Python 3.11 or later:
+Download a build for macOS or Linux from [the releases page](https://github.com/henryupton/busker/releases), or use Go 1.26 or later:
 
 ```bash
-pip install busker-events
+go install github.com/henryupton/busker/cmd/busker@v0.2.0
 ```
 
-`examples/basic` is a complete working setup.
+## A first broker
 
-## The broker directory
+This creates a bus, publishes an event and reads it from a queue. You need the AWS CLI, and credentials with [these permissions](docs/eventbridge.md#permissions) that can also create a role and a queue.
 
-```text
-broker/
-  producers/       who may publish, and the events each one publishes
-  destinations/    reusable delivery endpoints, with their credentials
-  subscriptions/   which producer's events go to which destination
+Create a queue to deliver to, and a role to publish as:
+
+```bash
+aws sqs create-queue --queue-name hello-inbox
 ```
 
-Each file holds one item, and its `name` must match the filename. Every item takes `enabled: false`, which switches it off without deleting it. Disabling a producer or destination pauses every subscription through it. The full grammar is in [docs/grammar.md](docs/grammar.md).
+```bash
+aws iam create-role --role-name hello-billing --assume-role-policy-document '{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Principal": {"Service": "lambda.amazonaws.com"}, "Action": "sts:AssumeRole"}]}'
+```
 
-Every event on the bus has the same six-field envelope: `id`, `source`, `event_type`, `entity_id`, `occurred_at` and `payload`. EventBridge carries it as the event `detail`, with `source` and `event_type` as the EventBridge source and detail-type.
+Make a directory called `hello` with these files, using your own account ID and Region:
 
-## CLI
+```yaml
+# bus.yml
+bus:
+  name: hello
+  driver: eventbridge
+  with:
+    region: us-east-1
+    account_id: "111111111111"
+```
+
+```yaml
+# sources/billing.yml
+source:
+  name: billing
+  driver: aws-iam
+  with:
+    role_arn: arn:aws:iam::111111111111:role/hello-billing
+  events:
+  - type: invoice_paid
+```
+
+```yaml
+# destinations/inbox.yml
+destination:
+  name: inbox
+  driver: aws-sqs
+  with:
+    arn: arn:aws:sqs:us-east-1:111111111111:hello-inbox
+```
+
+```yaml
+# subscriptions/inbox-invoices.yml
+subscription:
+  name: inbox-invoices
+  source: billing
+  events: [invoice_paid]
+  destination: inbox
+  payload:
+    invoice: $.subject
+    amount: $.data.amount
+```
+
+Check the files, then create the bus. `apply` shows what it will change and asks first:
+
+```bash
+busker check hello
+```
+
+```bash
+busker apply hello
+```
+
+Publish an event and read it back:
+
+```bash
+busker publish hello --source billing --type invoice_paid --subject inv-1 --data '{"amount": 42.5}'
+```
+
+```bash
+aws sqs receive-message --wait-time-seconds 20 --queue-url "$(aws sqs get-queue-url --queue-name hello-inbox --query QueueUrl --output text)"
+```
+
+The message body is `{"invoice": "inv-1", "amount": 42.5}`.
+
+Remove everything busker made. The flag is needed because the bus holds events:
+
+```bash
+busker destroy hello --allow-data-loss
+```
+
+busker didn't make the queue or the role, so delete those yourself:
+
+```bash
+aws sqs delete-queue --queue-url "$(aws sqs get-queue-url --queue-name hello-inbox --query QueueUrl --output text)"
+```
+
+```bash
+aws iam delete-role --role-name hello-billing
+```
+
+## Commands
 
 | Command | Does |
 |---|---|
-| `busker check broker/` | Validates every file against its schema, then checks names match filenames and subscriptions point at real producers, events and destinations. Exits 1 on any problem. |
-| `busker check broker/ --registry-dir events/` | Also requires every `registry_ref` to name a file in the registry directory, and every `iam` producer's events to carry one |
-| `busker topology broker/ --out topology.html` | Writes a single self-contained HTML page showing producers, destinations and the subscriptions between them |
-| `busker landing-tables broker/` | Prints the landing tables the bus module expects in `landing_targets`, as JSON |
-| `busker landing-maps broker/` | Prints the column reshape for each landing table whose emit declares `columns`, as JSON |
+| `busker check <directory>` | Finds mistakes without calling a cloud |
+| `busker plan <directory>` | Shows what `apply` would change |
+| `busker apply <directory>` | Makes the cloud match the directory. `--yes` skips the question |
+| `busker destroy <directory>` | Removes everything the deployment owns |
+| `busker publish <directory>` | Publishes one event, for testing |
+| `busker topology <directory>` | Draws the sources, destinations and subscriptions as a web page |
+| `busker schema <kind>` | Prints JSON Schema for your editor |
 
-Run `busker check` in CI. The config module trusts the files it reads and doesn't repeat these checks.
+- busker keeps no state file. It compares the YAML with what exists, and finds its own resources by name and tag.
+- `apply` and `destroy` refuse to delete anything that holds events unless you pass `--allow-data-loss`.
+- There's no lock. Run `apply` from one CI job at a time.
 
-## What you supply
+## Documentation
 
-busker routes events. It doesn't run anything that receives or stores them.
+| Page | Covers |
+|---|---|
+| [The language](docs/language.md) | Every file and field, the event format, and editor support |
+| [EventBridge](docs/eventbridge.md) | What busker creates, how services publish, permissions and limits |
+| [Writing a module](docs/modules.md) | Adding your own source, destination or bus |
+| [Design](docs/design.md) | How it works, what each bus guarantees, and what's planned |
 
-- **Webhook receiver.** A `webhook_receiver` producer is a vendor that can only send webhooks. You run the receiver that verifies the vendor's signature and calls `PutEvents`. Pass its IAM role name in `proxy_publisher_role_names`, and feed it the config module's `proxy_publish` output, which lists the event types it may republish.
-- **Landing streams.** A `warehouse` destination creates one rule per landing table. You build the Firehose stream for each table and pass the ARNs in `landing_targets`, keyed like the config module's `landing_tables` output.
-- **Secrets.** An `api` destination reads its key from Secrets Manager when Terraform plans, so the secret must exist before you enable the destination.
+[`examples/basic`](examples/basic) has two sources, two destinations and two subscriptions.
 
-## What compiles
-
-The grammar names more producer and destination types than the bus module builds. Using one that isn't built fails at plan time with a message naming it.
-
-| Kind | Built | Reserved |
-|---|---|---|
-| `publish.via` | `iam`, `webhook_receiver` | `api_endpoint`, `aws_service` |
-| `destination.type` | `api`, `warehouse` | `lambda`, `sqs`, `sqs_batch`, `firehose`, `kinesis` |
-| `auth.kind` | `api_key` | `basic`, `oauth_client_credentials` |
+The module interfaces can change until `v0.3.0`.
 
 ## Licence
 
-MIT. The topology page bundles [D3](https://d3js.org), which is ISC-licensed.
+MIT. The topology page includes [D3](https://d3js.org), which has an [ISC licence](internal/topology/D3-LICENSE).
