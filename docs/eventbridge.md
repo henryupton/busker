@@ -152,6 +152,12 @@ Queues keep records for 14 days. busker won't delete one that has records in it 
       "Resource": "arn:aws:secretsmanager:*:*:secret:events!connection/busker-*"
     },
     {
+      "Sid": "FirstConnection",
+      "Effect": "Allow",
+      "Action": "iam:CreateServiceLinkedRole",
+      "Resource": "arn:aws:iam::*:role/aws-service-role/apidestinations.events.amazonaws.com/*"
+    },
+    {
       "Sid": "PublishersRoles",
       "Effect": "Allow",
       "Action": ["iam:GetRole", "iam:AttachRolePolicy", "iam:DetachRolePolicy"],
@@ -167,7 +173,9 @@ Queues keep records for 14 days. busker won't delete one that has records in it 
 }
 ```
 
-EventBridge keeps each connection's secret in a secret of its own, which is why the policy covers `events!connection/`.
+- EventBridge keeps each connection's secret in a secret of its own, so the policy covers `events!connection/`.
+- The first connection in an account makes AWS create [a service-linked role](https://docs.aws.amazon.com/eventbridge/latest/userguide/using-service-linked-roles-service-action-1.html), which needs `iam:CreateServiceLinkedRole`.
+- `busker publish` also needs `events:PutRawEvents` on the bus.
 
 ## Limits
 

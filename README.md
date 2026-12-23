@@ -34,7 +34,7 @@ go install github.com/henryupton/busker/cmd/busker@v0.2.0
 
 ## A first broker
 
-This creates a bus, publishes an event and reads it from a queue. You need the AWS CLI, and credentials with [these permissions](docs/eventbridge.md#permissions) that can also create a role and a queue.
+This creates a bus, publishes an event and reads it from a queue. You need the AWS CLI, and credentials that can create a role and a queue as well as [what busker needs](docs/eventbridge.md#permissions).
 
 Create a queue to deliver to, and a role to publish as:
 
