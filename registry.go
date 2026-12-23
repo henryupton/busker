@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -59,15 +60,34 @@ func (r registry[T]) drivers() []string { return slices.Sorted(maps.Keys(r.modul
 // Validate() error method, it runs on the result.
 func DecodeWith[T any](with json.RawMessage) (T, error) {
 	var out T
+	err := decodeWith(with, &out)
+	return out, err
+}
+
+// Check reports the first problem with a with: block, using the rules of DecodeWith.
+func (d Description) Check(with json.RawMessage) error {
+	if d.Config == nil {
+		if len(with) > 0 {
+			return errors.New("this driver has no settings")
+		}
+		return nil
+	}
+	return decodeWith(with, reflect.New(reflect.TypeOf(d.Config)).Interface())
+}
+
+func decodeWith(with json.RawMessage, into any) error {
 	if len(with) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(with))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&out); err != nil {
-			return out, errors.New(strings.TrimPrefix(err.Error(), "json: "))
+		var wrongType *json.UnmarshalTypeError
+		if err := dec.Decode(into); errors.As(err, &wrongType) {
+			return fmt.Errorf("%q can't be a %s", wrongType.Field, wrongType.Value)
+		} else if err != nil {
+			return errors.New(strings.TrimPrefix(err.Error(), "json: "))
 		}
 	}
-	if v, ok := any(out).(interface{ Validate() error }); ok {
-		return out, v.Validate()
+	if v, ok := into.(interface{ Validate() error }); ok {
+		return v.Validate()
 	}
-	return out, nil
+	return nil
 }

@@ -28,5 +28,6 @@ func root() *cobra.Command {
 		SilenceErrors: true,
 	}
 	cmd.SetVersionTemplate("busker {{.Version}}\n")
+	cmd.AddCommand(checkCommand())
 	return cmd
 }

@@ -117,6 +117,7 @@ func TestLoadErrors(t *testing.T) {
 		{"payload list", "subscriptions/x.yml", sub(", payload: {a: [1]}"), `subscriptions/x.yml: payload "a" must be text, a number, true or false`},
 		{"payload path", "subscriptions/x.yml", sub(`, payload: {a: "$.data[0]"}`), `subscriptions/x.yml: payload "a": "$.data[0]" isn't a dot path`},
 		{"events text", "subscriptions/x.yml", "subscription: {name: x, source: billing, events: paid, destination: crm}", `subscriptions/x.yml: events must be a list, or "*"`},
+		{"repeated subscription event", "subscriptions/x.yml", "subscription: {name: x, source: billing, events: [a, a], destination: crm}", `subscriptions/x.yml: event "a" is listed twice`},
 		{"no destination", "subscriptions/x.yml", "subscription: {name: x, source: billing, events: [a]}", `subscriptions/x.yml: destination is required`},
 	}
 	for _, tt := range tests {

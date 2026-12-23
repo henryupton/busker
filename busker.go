@@ -46,7 +46,7 @@ type Destination struct {
 // Route is a subscription with its wildcards expanded and its destination resolved.
 type Route struct {
 	Name        string            `json:"name"`
-	Enabled     bool              `json:"enabled"` // false if the subscription or its destination is off
+	Enabled     bool              `json:"enabled"` // false if the subscription, its destination or all its sources are off
 	Sources     []string          `json:"sources"` // enabled sources only
 	Types       []string          `json:"types"`   // empty means every type
 	Destination Destination       `json:"destination"`

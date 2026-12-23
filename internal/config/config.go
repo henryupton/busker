@@ -357,6 +357,9 @@ func (p *problems) events(v any) []string {
 				p.add(`events must be a list of event types, or "*" on its own`)
 				return nil
 			}
+			if slices.Contains(out, s) {
+				p.add("event %q is listed twice", s)
+			}
 			out = append(out, s)
 		}
 		if len(out) == 0 {
