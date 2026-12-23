@@ -6,13 +6,24 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/spf13/cobra"
 )
 
-// Version is set when a release is built.
-var Version = "dev"
+// Version is set when a release is built. go install sets the module's version instead.
+var Version = ""
+
+func version() string {
+	if Version != "" {
+		return Version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "unknown"
+}
 
 // Main runs the command line and exits. The first interrupt cancels the work, so that
 // apply can report what it had done. A second one kills the process.
@@ -29,7 +40,7 @@ func root() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:           "busker",
 		Short:         "Declare who publishes events, where they can go, and which go where",
-		Version:       Version,
+		Version:       version(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
