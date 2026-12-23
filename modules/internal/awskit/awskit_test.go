@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +64,20 @@ func TestRetry(t *testing.T) {
 	}
 	if err := Retry(context.Background(), 0, func(error) bool { return true }, func() error { return busy }); err != busy {
 		t.Errorf("got %v past the limit", err)
+	}
+}
+
+func TestSafeID(t *testing.T) {
+	if got := SafeID("billing/inv-1"); got != "billing/inv-1" {
+		t.Errorf("got %s", got)
+	}
+	// SQS allows 128 characters, and no spaces or accents, in a message group.
+	for _, id := range []string{"billing/" + strings.Repeat("x", 121), "billing/two words", "billing/café"} {
+		if got := SafeID(id); len(got) != 64 || got == SafeID(id+"2") {
+			t.Errorf("%s: got %s", id, got)
+		}
+	}
+	if id := "billing/" + strings.Repeat("x", 120); SafeID(id) != id {
+		t.Error("128 characters should be left alone")
 	}
 }

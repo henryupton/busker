@@ -27,3 +27,14 @@ func TestEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestInput(t *testing.T) {
+	in := input(busker.Message{ID: "shop/e 1", Body: []byte("{}")})
+	if in.MessageGroupId != nil || in.MessageDeduplicationId != nil || *in.MessageBody != "{}" {
+		t.Errorf("a standard queue refuses a group: %+v", in)
+	}
+	in = input(busker.Message{ID: "shop/e 1", Group: "shop/o-1", Body: []byte("{}")})
+	if *in.MessageGroupId != "shop/o-1" || len(*in.MessageDeduplicationId) != 64 {
+		t.Errorf("got %s, %s", *in.MessageGroupId, *in.MessageDeduplicationId)
+	}
+}

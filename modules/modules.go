@@ -5,5 +5,6 @@ import (
 	_ "github.com/henryupton/busker/modules/bus/eventbridge"
 	_ "github.com/henryupton/busker/modules/destination/awssqs"
 	_ "github.com/henryupton/busker/modules/destination/http"
+	_ "github.com/henryupton/busker/modules/secret/awssecretsmanager"
 	_ "github.com/henryupton/busker/modules/source/awsiam"
 )

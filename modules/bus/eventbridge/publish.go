@@ -2,11 +2,8 @@ package eventbridge
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -15,6 +12,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/internal/publish"
+	"github.com/henryupton/busker/modules/internal/awskit"
 )
 
 // Publisher finds the bus by name. If you publish from another AWS account, use
@@ -99,18 +97,7 @@ func entry(e busker.Event) (types.PutRawEventsRequestEntry, error) {
 	return types.PutRawEventsRequestEntry{
 		Data: data, Metadata: map[string]string{"ce-source": e.Source, "ce-type": e.Type},
 		SystemMetadata: &types.PutRawEventsSystemMetadata{
-			ContentType: aws.String("application/json"), EventGroupId: aws.String(safeID(e.Source + "/" + e.Subject)), DeduplicationId: aws.String(safeID(e.Source + "/" + e.ID)),
+			ContentType: aws.String("application/json"), EventGroupId: aws.String(awskit.SafeID(e.Source + "/" + e.Subject)), DeduplicationId: aws.String(awskit.SafeID(e.Source + "/" + e.ID)),
 		},
 	}, nil
-}
-
-// SQS allows only these characters in a message group, and AWS allows 128 of them.
-var idPattern = regexp.MustCompile("^[!-~]{1,128}$")
-
-func safeID(id string) string {
-	if idPattern.MatchString(id) {
-		return id
-	}
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:])
 }

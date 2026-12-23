@@ -43,21 +43,6 @@ func TestEntry(t *testing.T) {
 	}
 }
 
-func TestSafeID(t *testing.T) {
-	if got := safeID("billing/inv-1"); got != "billing/inv-1" {
-		t.Errorf("got %s", got)
-	}
-	// SQS allows 128 characters, and no spaces or accents, in a message group.
-	for _, id := range []string{"billing/" + strings.Repeat("x", 121), "billing/two words", "billing/café"} {
-		if got := safeID(id); len(got) != 64 || got == safeID(id+"2") {
-			t.Errorf("%s: got %s", id, got)
-		}
-	}
-	if id := "billing/" + strings.Repeat("x", 120); safeID(id) != id {
-		t.Error("128 characters should be left alone")
-	}
-}
-
 // fakeBus answers each entry with a code from fail, once for each time it's listed.
 type fakeBus struct {
 	fail     map[string][]string
