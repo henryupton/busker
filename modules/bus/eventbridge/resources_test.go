@@ -91,6 +91,26 @@ func TestChangingWhatAWSCannotUpdateRenamesTheSubscriber(t *testing.T) {
 	}
 }
 
+func TestDeliveryRoleIsRenamedWithItsSubscriber(t *testing.T) {
+	names := func(b busker.Broker) (out []string) {
+		got, err := resources(b, "111111111111")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range got {
+			if r.Kind == "delivery-role" {
+				out = append(out, r.Name)
+			}
+		}
+		return out
+	}
+	b := example()
+	b.Routes[1].Destination, b.Routes[1].Ordered = b.Destinations[0], false
+	if before, after := names(example()), names(b); before[0] != after[0] || before[1] == after[1] {
+		t.Errorf("before %v, after %v", before, after)
+	}
+}
+
 func TestTeardownWantsNothing(t *testing.T) {
 	b := example()
 	b.Teardown = true

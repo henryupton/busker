@@ -3,6 +3,7 @@
     "kind": "bus",
     "name": "busker-prod--bus",
     "spec": {
+      "drift": "",
       "labels": null,
       "publishers": {
         "arn:aws:iam::222222222222:role/orders": [
@@ -18,49 +19,41 @@
     "name": "busker-prod--publish--billing",
     "spec": {
       "bus": "busker-prod--bus",
+      "drift": "",
       "role": "arn:aws:iam::111111111111:role/billing",
       "sources": [
         "billing"
       ]
-    },
-    "fixed": [
-      "role"
-    ]
+    }
   },
   {
     "kind": "queue",
     "name": "busker-prod--crm-invoice-paid--dead",
     "spec": {
+      "drift": "",
       "fifo": false,
       "labels": null
     },
-    "fixed": [
-      "fifo"
-    ],
     "holds_data": true
   },
   {
     "kind": "queue",
     "name": "busker-prod--ledger-all--dead.fifo",
     "spec": {
+      "drift": "",
       "fifo": true,
       "labels": null
     },
-    "fixed": [
-      "fifo"
-    ],
     "holds_data": true
   },
   {
     "kind": "queue",
     "name": "busker-prod--paused--dead",
     "spec": {
+      "drift": "",
       "fifo": false,
       "labels": null
     },
-    "fixed": [
-      "fifo"
-    ],
     "holds_data": true
   },
   {
@@ -68,7 +61,8 @@
     "name": "busker-prod--crm",
     "spec": {
       "header": "Api-Key",
-      "secret": "aws-secretsmanager:crm/api-key"
+      "secret": "aws-secretsmanager:crm/api-key",
+      "secret_version": ""
     }
   },
   {
@@ -82,18 +76,20 @@
   },
   {
     "kind": "delivery-role",
-    "name": "busker-prod--crm-invoice-paid--deliver",
+    "name": "busker-prod--crm-invoice-paid--deliver--be9dcf60",
     "spec": {
       "dead_letter": "busker-prod--crm-invoice-paid--dead",
+      "drift": "",
       "port": "http",
       "target": "busker-prod--crm"
     }
   },
   {
     "kind": "delivery-role",
-    "name": "busker-prod--ledger-all--deliver",
+    "name": "busker-prod--ledger-all--deliver--abe02560",
     "spec": {
       "dead_letter": "busker-prod--ledger-all--dead.fifo",
+      "drift": "",
       "port": "aws-sqs",
       "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo"
     }
@@ -105,10 +101,11 @@
       "attempts": 5,
       "bus": "busker-prod--bus",
       "dead_letter": "busker-prod--crm-invoice-paid--dead",
+      "drift": "",
       "labels": null,
       "ordered": false,
       "port": "http",
-      "role": "busker-prod--crm-invoice-paid--deliver",
+      "role": "busker-prod--crm-invoice-paid--deliver--be9dcf60",
       "source": "billing",
       "target": "busker-prod--crm",
       "transform": "{% {\"email\": $events.Data.`data`.`customer`.`email`, \"event_name\": \"invoice_paid\"} %}",
@@ -124,10 +121,11 @@
       "attempts": 5,
       "bus": "busker-prod--bus",
       "dead_letter": "busker-prod--ledger-all--dead.fifo",
+      "drift": "",
       "labels": null,
       "ordered": true,
       "port": "aws-sqs",
-      "role": "busker-prod--ledger-all--deliver",
+      "role": "busker-prod--ledger-all--deliver--abe02560",
       "source": "billing",
       "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
       "transform": "",
@@ -141,10 +139,11 @@
       "attempts": 5,
       "bus": "busker-prod--bus",
       "dead_letter": "busker-prod--ledger-all--dead.fifo",
+      "drift": "",
       "labels": null,
       "ordered": true,
       "port": "aws-sqs",
-      "role": "busker-prod--ledger-all--deliver",
+      "role": "busker-prod--ledger-all--deliver--abe02560",
       "source": "orders",
       "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
       "transform": "",

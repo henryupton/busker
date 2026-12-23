@@ -1,6 +1,7 @@
 package eventbridge
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,27 +24,24 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 	busName := busker.Name(dep, 256, "bus")
 	local, remote := publishers(b.Sources, account)
 
-	out := []busker.Resource{{
-		Kind: "bus", Name: busName, HoldsData: true,
-		Spec: map[string]any{"retention_days": b.Bus.RetentionDays, "publishers": remote, "labels": b.Bus.Labels},
-	}}
+	bus := resource("bus", busName, busSpec{RetentionDays: b.Bus.RetentionDays, Publishers: remote, Labels: b.Bus.Labels})
+	bus.HoldsData = true
+	out := []busker.Resource{bus}
 	for _, role := range slices.Sorted(maps.Keys(local)) {
-		out = append(out, busker.Resource{
-			Kind: "publish-policy", Name: busker.Name(dep, 128, "publish", role[strings.LastIndex(role, "/")+1:]),
-			Spec: map[string]any{"role": role, "bus": busName, "sources": local[role]}, Fixed: []string{"role"},
-		})
+		name := busker.Name(dep, 128, "publish", lastPart(role))
+		out = append(out, resource("publish-policy", name, publishPolicySpec{Role: role, Bus: busName, Sources: local[role]}))
 	}
 
-	var queues, endpoints, roles, subscribers []busker.Resource
+	var queues, connections, endpoints, roles, subscribers []busker.Resource
 	seen := map[string]bool{}
 	for _, r := range b.Routes {
 		dlq := busker.Name(dep, 75, r.Name, "dead")
 		if r.Ordered {
 			dlq += ".fifo"
 		}
-		queues = append(queues, busker.Resource{
-			Kind: "queue", Name: dlq, HoldsData: true, Spec: map[string]any{"fifo": r.Ordered, "labels": r.Labels}, Fixed: []string{"fifo"},
-		})
+		queue := resource("queue", dlq, queueSpec{FIFO: r.Ordered, Labels: r.Labels})
+		queue.HoldsData = true
+		queues = append(queues, queue)
 		if !r.Enabled || len(r.Sources) == 0 {
 			continue
 		}
@@ -53,44 +51,46 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 			target = busker.Name(dep, 64, r.Destination.Name)
 			if !seen[target] {
 				seen[target] = true
-				endpoints = append(endpoints,
-					busker.Resource{Kind: "connection", Name: target, Spec: map[string]any{"header": end.AuthHeader, "secret": end.Secret}},
-					busker.Resource{Kind: "api-destination", Name: target, Spec: map[string]any{
-						"url": end.Address, "connection": target, "max_per_second": end.MaxPerSecond,
-					}})
+				connections = append(connections, resource("connection", target, connectionSpec{Header: end.AuthHeader, Secret: end.Secret}))
+				endpoints = append(endpoints, resource("api-destination", target, apiDestinationSpec{
+					URL: end.Address, Connection: target, MaxPerSecond: cmp.Or(end.MaxPerSecond, defaultPerSecond),
+				}))
 			}
 		}
-		role := busker.Name(dep, 64, r.Name, "deliver")
-		roles = append(roles, busker.Resource{
-			Kind: "delivery-role", Name: role, Spec: map[string]any{"port": end.Port, "target": target, "dead_letter": dlq},
-		})
+		fixed := fixedHash(r.Ordered, target)
+		role := busker.Name(dep, 64, r.Name, "deliver", fixed)
+		roles = append(roles, resource("delivery-role", role, deliveryRoleSpec{Port: end.Port, Target: target, DeadLetter: dlq}))
+		transform := ""
+		if len(r.Payload) > 0 {
+			var err error
+			if transform, err = expression(r.Payload); err != nil {
+				return nil, err
+			}
+		}
 		// One subscriber per source, so a source can't put another's name in the body.
 		for _, src := range r.Sources {
-			spec := map[string]any{
-				"bus": busName, "source": src, "types": r.Types, "ordered": r.Ordered, "attempts": r.Attempts,
-				"port": end.Port, "target": target, "role": role, "dead_letter": dlq, "transform": "", "labels": r.Labels,
-			}
-			if len(r.Payload) > 0 {
-				expr, err := expression(r.Payload)
-				if err != nil {
-					return nil, err
-				}
-				spec["transform"] = expr
-			}
-			subscribers = append(subscribers, busker.Resource{
-				Kind: "subscriber", Name: busker.Name(dep, 256, r.Name, src, fixedHash(r.Ordered, target)), Spec: spec,
-			})
+			subscribers = append(subscribers, resource("subscriber", busker.Name(dep, 256, r.Name, src, fixed), subscriberSpec{
+				Bus: busName, Source: src, Types: r.Types, Ordered: r.Ordered, Attempts: r.Attempts, Port: end.Port, Target: target,
+				Role: role, DeadLetter: dlq, Transform: transform, Labels: r.Labels,
+			}))
 		}
 	}
-	return slices.Concat(out, queues, endpoints, roles, subscribers), nil
+	return slices.Concat(out, queues, connections, endpoints, roles, subscribers), nil
 }
 
+// defaultPerSecond is AWS's own limit for an API destination that doesn't set one.
+const defaultPerSecond = 300
+
 // fixedHash covers what AWS can't change on a subscriber. Changing one makes a new name, so
-// the new subscriber is created before the old one is deleted and no event is missed.
+// the new subscriber is created before the old one is deleted. The delivery role has it too,
+// so the old subscriber keeps its permissions until then.
 func fixedHash(ordered bool, target string) string {
 	sum := sha256.Sum256(fmt.Appendf(nil, "%t %s", ordered, target))
 	return hex.EncodeToString(sum[:4])
 }
+
+// lastPart is what follows the last slash in an ARN, such as a role's name.
+func lastPart(arn string) string { return arn[strings.LastIndex(arn, "/")+1:] }
 
 // publishers groups enabled sources by role. Roles in the bus's own account get an IAM
 // policy; roles elsewhere go in the bus's resource policy.
