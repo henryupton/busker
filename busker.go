@@ -109,7 +109,8 @@ type BusModule interface {
 	Publisher(ctx context.Context, b Bus) (Publisher, error)
 }
 
-// Provisioner is required for buses and optional for other modules.
+// Provisioner is required for buses and optional for destinations. A destination module's
+// Plan is called even when no destination uses it, so that it can remove what's left over.
 type Provisioner interface {
 	Plan(ctx context.Context, b Broker) (Plan, error)
 	Apply(ctx context.Context, p Plan) error

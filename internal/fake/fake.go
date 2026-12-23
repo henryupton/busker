@@ -8,11 +8,14 @@ import (
 	"github.com/henryupton/busker"
 )
 
-// Bus returns Changes as its plan and appends each change it applies to Log.
+// Bus returns Changes as its plan, or Teardown when everything is to be removed. It
+// appends each change it applies to Log, and fails on the resource named Fail.
 type Bus struct {
 	Capabilities []string
 	Problems     []error
 	Changes      []busker.Change
+	Teardown     []busker.Change
+	Fail         string
 	Log          *[]string
 }
 
@@ -26,11 +29,16 @@ func (b Bus) Describe() busker.Description {
 
 func (b Bus) Check(busker.Broker) []error { return b.Problems }
 
-func (b Bus) Plan(context.Context, busker.Broker) (busker.Plan, error) {
+func (b Bus) Plan(_ context.Context, br busker.Broker) (busker.Plan, error) {
+	if br.Teardown {
+		return busker.Plan{Changes: b.Teardown}, nil
+	}
 	return busker.Plan{Changes: b.Changes}, nil
 }
 
-func (b Bus) Apply(_ context.Context, p busker.Plan) error { return record(b.Log, "bus", p) }
+func (b Bus) Apply(_ context.Context, p busker.Plan) error {
+	return record(b.Log, "bus", p, b.Fail)
+}
 
 func (b Bus) Publisher(context.Context, busker.Bus) (busker.Publisher, error) {
 	return nil, errors.New("the fake bus can't publish")
@@ -76,11 +84,19 @@ func (q Queue) Plan(context.Context, busker.Broker) (busker.Plan, error) {
 	return busker.Plan{Changes: q.Changes}, nil
 }
 
-func (q Queue) Apply(_ context.Context, p busker.Plan) error { return record(q.Log, "queue", p) }
+func (q Queue) Apply(_ context.Context, p busker.Plan) error {
+	return record(q.Log, "queue", p, "")
+}
 
-func record(log *[]string, module string, p busker.Plan) error {
-	for _, c := range p.Changes {
-		*log = append(*log, module+": "+string(c.Action)+" "+c.Resource().Name)
+// record adds one entry for each call, so tests can see how the changes were grouped.
+func record(log *[]string, module string, p busker.Plan, fail string) error {
+	entry := module + ":"
+	for i, c := range p.Changes {
+		if name := c.Resource().Name; name == fail {
+			return &busker.ApplyError{Done: p.Changes[:i], Err: errors.New("create " + name + ": access denied")}
+		}
+		entry += " " + string(c.Action) + " " + c.Resource().Name
 	}
+	*log = append(*log, entry)
 	return nil
 }

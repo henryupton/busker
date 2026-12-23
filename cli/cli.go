@@ -2,8 +2,11 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 )
@@ -11,9 +14,12 @@ import (
 // Version is set when a release is built.
 var Version = "dev"
 
-// Main runs the command line and exits.
+// Main runs the command line and exits. The first interrupt cancels the work, so that
+// apply can report what it had done. A second one kills the process.
 func Main() {
-	if err := root().Execute(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop)
+	if err := root().ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -28,6 +34,6 @@ func root() *cobra.Command {
 		SilenceErrors: true,
 	}
 	cmd.SetVersionTemplate("busker {{.Version}}\n")
-	cmd.AddCommand(checkCommand())
+	cmd.AddCommand(checkCommand(), planCommand(), applyCommand(), destroyCommand())
 	return cmd
 }
