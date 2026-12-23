@@ -2,31 +2,68 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
 
 permissions:
   contents: read
 
-jobs:
-  python:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync
-      - run: uv run ruff check src
-      - run: uv run ruff format --check src
-      - run: uv run busker check examples/basic/broker
-      - run: uv run busker topology examples/basic/broker --out _site/topology.html
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
-  terraform:
+jobs:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false -input=false
-        working-directory: examples/basic
-      - run: terraform validate
-        working-directory: examples/basic
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "Run gofmt on: $unformatted"; exit 1; fi
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go vet -tags live ./... # compiles the tests that need AWS, without running them
+      - run: go test -race ./...
+
+  example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go build ./cmd/busker
+      - run: ./busker check examples/basic
+      - run: ./busker topology examples/basic --out "$RUNNER_TEMP/topology.html"
+      - name: Check the example against busker's schemas
+        run: |
+          for kind in bus source destination subscription; do ./busker schema $kind > "$RUNNER_TEMP/$kind.json"; done
+          validate() { pipx run check-jsonschema==0.40.0 --schemafile "$RUNNER_TEMP/$1.json" "${@:2}"; }
+          validate bus examples/basic/bus.yml
+          validate source examples/basic/sources/*.yml
+          validate destination examples/basic/destinations/*.yml
+          validate subscription examples/basic/subscriptions/*.yml
+          sed 's/url:/ulr:/' examples/basic/destinations/crm.yml > "$RUNNER_TEMP/misspelt.yml"
+          if validate destination "$RUNNER_TEMP/misspelt.yml"; then echo "The schema missed a misspelt key"; exit 1; fi
+
+  custom-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build the custom example from its own Go module
+        run: |
+          mkdir "$RUNNER_TEMP/mybusker"
+          cp examples/custom/*.go "$RUNNER_TEMP/mybusker"
+          cd "$RUNNER_TEMP/mybusker"
+          go mod init example.com/mybusker
+          go mod edit -require github.com/henryupton/busker@v0.0.0 -replace "github.com/henryupton/busker=$GITHUB_WORKSPACE"
+          go mod tidy
+          go build -o mybusker .
+      - run: '"$RUNNER_TEMP/mybusker/mybusker" check examples/custom/broker'
