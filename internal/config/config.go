@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -135,7 +136,7 @@ type subscriptionDoc struct {
 		Destination string         `yaml:"destination"`
 		Enabled     *bool          `yaml:"enabled"`
 		Ordered     bool           `yaml:"ordered"`
-		Attempts    *int           `yaml:"attempts"`
+		Attempts    *float64       `yaml:"attempts"` // as an int, 2.5 would silently become 2
 		Payload     map[string]any `yaml:"payload"`
 	} `yaml:"subscription"`
 }
@@ -340,17 +341,17 @@ func parseSubscription(body []byte, stem string) (Subscription, problems) {
 	p.labels(d.Labels)
 	p.require("source", d.Source)
 	p.require("destination", d.Destination)
-	attempts := defaultAttempts
+	attempts := float64(defaultAttempts)
 	if d.Attempts != nil {
 		attempts = *d.Attempts
 	}
-	if attempts < 1 || attempts > 100 {
-		p.add("attempts must be between 1 and 100")
+	if attempts < 1 || attempts > 100 || attempts != math.Trunc(attempts) {
+		p.add("attempts must be a whole number between 1 and 100")
 	}
 	p.payload(d.Payload)
 	return Subscription{
 		Name: d.Name, Description: d.Description, Source: d.Source, Events: p.events(d.Events), Destination: d.Destination,
-		Enabled: on(d.Enabled), Ordered: d.Ordered, Attempts: attempts, Payload: d.Payload, Labels: d.Labels,
+		Enabled: on(d.Enabled), Ordered: d.Ordered, Attempts: int(attempts), Payload: d.Payload, Labels: d.Labels,
 	}, p
 }
 
