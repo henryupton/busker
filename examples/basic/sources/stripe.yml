@@ -1,0 +1,11 @@
+source:
+  name: stripe
+  description: >-
+    Stripe's webhooks. A receiver you run checks each signature and publishes the event
+    as this source.
+  driver: aws-iam
+  with:
+    role_arn: arn:aws:iam::111111111111:role/webhook-receiver
+  events:
+  - type: invoice.payment_failed
+    description: A customer's payment didn't go through.

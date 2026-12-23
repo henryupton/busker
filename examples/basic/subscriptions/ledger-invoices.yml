@@ -1,0 +1,9 @@
+subscription:
+  name: ledger-invoices
+  description: Records each invoice's payments and refunds in the order they happened.
+  source: billing
+  events: "*"
+  destination: ledger
+  ordered: true
+  labels:
+    owner: finance

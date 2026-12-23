@@ -1,0 +1,11 @@
+source:
+  name: billing
+  description: The billing service.
+  driver: aws-iam
+  with:
+    role_arn: arn:aws:iam::111111111111:role/billing
+  events:
+  - type: invoice_paid
+    description: A customer paid an invoice.
+  - type: invoice_refunded
+    description: An invoice was refunded, in full or in part.

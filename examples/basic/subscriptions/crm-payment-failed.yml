@@ -1,0 +1,12 @@
+subscription:
+  name: crm-payment-failed
+  description: Starts the CRM's failed payment emails.
+  source: stripe
+  events: [invoice.payment_failed]
+  destination: crm
+  payload:
+    email: $.data.customer_email
+    event_name: payment_failed
+    failed_at: $.time
+  labels:
+    owner: lifecycle
