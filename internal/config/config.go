@@ -35,6 +35,7 @@ type Dir struct {
 
 type Bus struct {
 	Name          string
+	Description   string
 	Driver        string
 	RetentionDays int
 	Labels        map[string]string
@@ -278,7 +279,7 @@ func parseBus(body []byte, _ string) (Bus, problems) {
 	} else {
 		p.add("retention must be whole days, such as 7d")
 	}
-	return Bus{Name: d.Name, Driver: d.Driver, RetentionDays: days, Labels: d.Labels, With: p.with(d.With)}, p
+	return Bus{Name: d.Name, Description: d.Description, Driver: d.Driver, RetentionDays: days, Labels: d.Labels, With: p.with(d.With)}, p
 }
 
 func parseSource(body []byte, stem string) (Source, problems) {

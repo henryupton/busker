@@ -86,7 +86,7 @@ func changing(cmd *cobra.Command, teardown bool) *cobra.Command {
 
 // plan checks the directory, works out the changes and prints them.
 func plan(cmd *cobra.Command, dir string, teardown bool) (busker.Broker, []engine.Step, error) {
-	b, err := load(dir)
+	_, b, err := load(dir)
 	if err != nil {
 		return b, nil, err
 	}

@@ -20,7 +20,7 @@ func publishCommand() *cobra.Command {
 		Short: "Publish one event, for testing",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			b, err := load(args[0])
+			_, b, err := load(args[0])
 			if err != nil {
 				return err
 			}

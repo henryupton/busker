@@ -156,3 +156,18 @@ func TestPublish(t *testing.T) {
 		})
 	}
 }
+
+func TestTopology(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "map.html")
+	out, err := run(t, "", "topology", directory(t, "fake"), "--out", file)
+	if err != nil || out != "Wrote "+file+".\n" {
+		t.Errorf("got %q, %v", out, err)
+	}
+	page, err := os.ReadFile(file)
+	if err != nil || !strings.Contains(string(page), `"subscription":"x"`) {
+		t.Errorf("the page doesn't show subscription x: %v", err)
+	}
+	if _, err := run(t, "", "topology", directory(t, "nats"), "--out", filepath.Join(t.TempDir(), "x")); err == nil {
+		t.Error("drew a broker that doesn't pass check")
+	}
+}

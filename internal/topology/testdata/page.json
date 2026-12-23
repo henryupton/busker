@@ -1,0 +1,153 @@
+{
+  "bus": {
+    "name": "prod",
+    "description": "The bus.",
+    "driver": "nats",
+    "retention_days": 7
+  },
+  "drivers": [
+    "aws-iam",
+    "http",
+    "token"
+  ],
+  "nodes": [
+    {
+      "id": "source/billing",
+      "kind": "source",
+      "name": "billing",
+      "description": "Billing.",
+      "driver": "aws-iam",
+      "enabled": true,
+      "address": "role/billing",
+      "events": [
+        {
+          "type": "paid",
+          "description": "Paid."
+        },
+        {
+          "type": "refunded"
+        }
+      ]
+    },
+    {
+      "id": "source/shop",
+      "kind": "source",
+      "name": "shop",
+      "driver": "token",
+      "enabled": false,
+      "address": "shop",
+      "events": [
+        {
+          "type": "paid"
+        }
+      ]
+    },
+    {
+      "id": "source/stock",
+      "kind": "source",
+      "name": "stock",
+      "driver": "token",
+      "enabled": true,
+      "address": "stock",
+      "events": [
+        {
+          "type": "counted"
+        }
+      ]
+    },
+    {
+      "id": "destination/crm",
+      "kind": "destination",
+      "name": "crm",
+      "driver": "http",
+      "enabled": true,
+      "address": "https://crm.example.com/events",
+      "labels": {
+        "owner": "sales"
+      }
+    },
+    {
+      "id": "destination/old",
+      "kind": "destination",
+      "name": "old",
+      "driver": "http",
+      "enabled": false,
+      "address": "https://old.example.com"
+    }
+  ],
+  "edges": [
+    {
+      "subscription": "all",
+      "source": "source/billing",
+      "destination": "destination/crm",
+      "events": [
+        "paid",
+        "refunded"
+      ],
+      "every_event": true,
+      "live": true,
+      "ordered": false,
+      "attempts": 5
+    },
+    {
+      "subscription": "all",
+      "source": "source/shop",
+      "destination": "destination/crm",
+      "events": [
+        "paid"
+      ],
+      "every_event": true,
+      "live": false,
+      "ordered": false,
+      "attempts": 5
+    },
+    {
+      "subscription": "all",
+      "source": "source/stock",
+      "destination": "destination/crm",
+      "events": [
+        "counted"
+      ],
+      "every_event": true,
+      "live": true,
+      "ordered": false,
+      "attempts": 5
+    },
+    {
+      "subscription": "paid",
+      "source": "source/billing",
+      "destination": "destination/crm",
+      "events": [
+        "paid"
+      ],
+      "every_event": false,
+      "live": true,
+      "ordered": true,
+      "attempts": 3
+    },
+    {
+      "subscription": "paid",
+      "source": "source/shop",
+      "destination": "destination/crm",
+      "events": [
+        "paid"
+      ],
+      "every_event": false,
+      "live": false,
+      "ordered": true,
+      "attempts": 3
+    },
+    {
+      "subscription": "retired",
+      "source": "source/billing",
+      "destination": "destination/old",
+      "events": [
+        "refunded"
+      ],
+      "every_event": false,
+      "live": false,
+      "ordered": false,
+      "attempts": 5
+    }
+  ]
+}
