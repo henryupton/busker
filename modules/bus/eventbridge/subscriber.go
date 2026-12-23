@@ -14,6 +14,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eventbridgev2/types"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/internal/pause"
+	"github.com/henryupton/busker/modules/internal/awskit"
 )
 
 type subscriberHandler struct{ *session }
@@ -28,29 +30,29 @@ func (h subscriberHandler) List(ctx context.Context, deployment string) ([]buske
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
-			return nil, gone(err)
+			return nil, awskit.Gone(err)
 		}
 		found = append(found, page.Subscribers...)
 	}
-	return each(ctx, found, h.describe)
+	return awskit.Each(ctx, found, h.describe)
 }
 
 func (h subscriberHandler) describe(ctx context.Context, s types.SubscriberSummary) (*busker.Resource, error) {
 	tags, err := h.buses.ListTagsForResource(ctx, &eventbridgev2.ListTagsForResourceInput{ResourceArn: s.SubscriberArn})
 	if err != nil {
-		return nil, gone(err)
+		return nil, awskit.Gone(err)
 	}
-	labels, err := h.labels("subscriber", *s.Name, tags.Tags)
+	labels, err := h.Labels("subscriber", *s.Name, tags.Tags)
 	if err != nil {
 		return nil, err
 	}
 	out, err := h.buses.DescribeSubscriber(ctx, &eventbridgev2.DescribeSubscriberInput{SubscriberArn: s.SubscriberArn})
 	if err != nil {
-		return nil, gone(err)
+		return nil, awskit.Gone(err)
 	}
 	spec := h.parse(settingsOf(out), nameInARN(aws.ToString(out.EventBusArn)))
 	spec.Labels = labels
-	r := resource("subscriber", *s.Name, spec)
+	r := awskit.Resource("subscriber", *s.Name, spec)
 	return &r, nil
 }
 
@@ -86,12 +88,12 @@ func (h subscriberHandler) settings(spec subscriberSpec, target string) (setting
 		return settings{}, err
 	}
 	out := settings{
-		Type: types.OrderingTypeUnordered, State: types.SubscriberStateRunning, Target: target, Role: h.iamARN("role", spec.Role),
+		Type: types.OrderingTypeUnordered, State: types.SubscriberStateRunning, Target: target, Role: h.IAMARN("role", spec.Role),
 		Batch: &types.BatchConfiguration{MaxBatchSize: aws.Int32(1)}, // more than one and the body becomes a list
 		Filter: &types.FilterConfiguration{Filters: []types.Filter{
 			{Scope: types.FilterScopeMetadata, Pattern: &metadata}, {Scope: types.FilterScopeData, Pattern: &data},
 		}},
-		Failure:   &types.OnFailureConfiguration{Arn: aws.String(h.arn("sqs", spec.DeadLetter))},
+		Failure:   &types.OnFailureConfiguration{Arn: aws.String(h.ARN("sqs", spec.DeadLetter))},
 		Retry:     &types.RetryPolicy{MaxRetryAttempts: aws.Int32(int32(spec.Attempts - 1)), MaxEventAgeInSeconds: aws.Int32(maxEventAge)},
 		Transform: &types.Transformer{Type: types.TransformerTypeRaw},
 	}
@@ -112,7 +114,7 @@ func (h subscriberHandler) settings(spec subscriberSpec, target string) (setting
 
 // parse undoes settings. Anything busker doesn't let people choose goes in Drift.
 func (h subscriberHandler) parse(live settings, bus string) subscriberSpec {
-	spec := subscriberSpec{Bus: bus, Ordered: live.Type == types.OrderingTypeFifo, Port: "aws-sqs", Target: live.Target, Role: lastPart(live.Role)}
+	spec := subscriberSpec{Bus: bus, Ordered: live.Type == types.OrderingTypeFifo, Port: "aws-sqs", Target: live.Target, Role: awskit.LastPart(live.Role)}
 	if strings.Contains(live.Target, ":api-destination/") {
 		spec.Port, spec.Target = "http", nameInARN(live.Target)
 	}
@@ -120,7 +122,7 @@ func (h subscriberHandler) parse(live settings, bus string) subscriberSpec {
 		spec.Attempts = int(aws.ToInt32(live.Retry.MaxRetryAttempts)) + 1
 	}
 	if live.Failure != nil {
-		spec.DeadLetter = arnField(aws.ToString(live.Failure.Arn), 5)
+		spec.DeadLetter = awskit.ARNField(aws.ToString(live.Failure.Arn), 5)
 	}
 	if t := live.Transform; t != nil && t.JsonataConfiguration != nil {
 		spec.Transform = aws.ToString(t.JsonataConfiguration.Expression)
@@ -134,7 +136,7 @@ func (h subscriberHandler) parse(live settings, bus string) subscriberSpec {
 	}
 
 	want, err := h.settings(spec, live.Target)
-	spec.Drift = drift(map[string]bool{
+	spec.Drift = awskit.Drift(map[string]bool{
 		"batching":         err == nil && live.Batch != nil && aws.ToInt32(live.Batch.MaxBatchSize) == 1 && aws.ToInt32(live.Batch.MaxBatchWindowInSeconds) == 0,
 		"filter":           err == nil && sameFilter(live.Filter, want.Filter),
 		"queue parameters": err == nil && sameParameters(live.SQS, want.SQS),
@@ -160,7 +162,7 @@ func sameFilter(live, want *types.FilterConfiguration) bool {
 	if live == nil || len(live.Filters) != len(want.Filters) {
 		return false
 	}
-	return !slices.ContainsFunc(want.Filters, func(f types.Filter) bool { return !sameJSON(pattern(live, f.Scope), *f.Pattern) })
+	return !slices.ContainsFunc(want.Filters, func(f types.Filter) bool { return !awskit.SameJSON(pattern(live, f.Scope), *f.Pattern) })
 }
 
 func sameParameters(live, want *types.SqsParameters) bool {
@@ -184,7 +186,7 @@ func (h subscriberHandler) Create(ctx context.Context, desired busker.Resource) 
 	if err != nil {
 		return err
 	}
-	if err := sleep(ctx, time.Until(h.roleReady)); err != nil {
+	if err := pause.For(ctx, time.Until(h.roleReady)); err != nil {
 		return err
 	}
 	return h.alone(ctx, func() error {
@@ -192,7 +194,7 @@ func (h subscriberHandler) Create(ctx context.Context, desired busker.Resource) 
 			Name: &desired.Name, EventBusArn: &bus, Type: set.Type, State: set.State, StartingPosition: types.StartingPositionLatest,
 			InvokeConfiguration: &types.InvokeConfiguration{TargetArn: &set.Target, RoleArn: &set.Role, SqsParameters: set.SQS},
 			BatchConfiguration:  set.Batch, FilterConfiguration: set.Filter, OnFailureConfiguration: set.Failure, RetryPolicy: set.Retry, Transformer: set.Transform,
-			Tags: h.tags(spec.Labels),
+			Tags: h.Tags(spec.Labels),
 		})
 		return err
 	})
@@ -200,7 +202,7 @@ func (h subscriberHandler) Create(ctx context.Context, desired busker.Resource) 
 
 // Update sends every block whole, because AWS resets whatever a block leaves out.
 func (h subscriberHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := specOf[subscriberSpec](live)
+	was, err := awskit.SpecOf[subscriberSpec](live)
 	if err != nil {
 		return err
 	}
@@ -229,7 +231,7 @@ func (h subscriberHandler) Update(ctx context.Context, live, desired busker.Reso
 const drainTime = 5 * time.Second
 
 func (h subscriberHandler) Delete(ctx context.Context, live busker.Resource) error {
-	spec, err := specOf[subscriberSpec](live)
+	spec, err := awskit.SpecOf[subscriberSpec](live)
 	if err != nil {
 		return err
 	}
@@ -239,24 +241,24 @@ func (h subscriberHandler) Delete(ctx context.Context, live busker.Resource) err
 	}
 	if !h.drained {
 		h.drained = true
-		if err := sleep(ctx, drainTime); err != nil {
+		if err := pause.For(ctx, drainTime); err != nil {
 			return err
 		}
 	}
 	return h.alone(ctx, func() error {
 		_, err := h.buses.DeleteSubscriber(ctx, &eventbridgev2.DeleteSubscriberInput{SubscriberArn: &arn})
-		return gone(err)
+		return awskit.Gone(err)
 	})
 }
 
 // alone retries while someone else is changing a subscriber on the same bus. AWS allows
 // one create or delete at a time.
 func (h subscriberHandler) alone(ctx context.Context, do func() error) error {
-	return retry(ctx, time.Minute, func(err error) bool { return isCode(err, "ConcurrentModificationException") }, do)
+	return awskit.Retry(ctx, time.Minute, func(err error) bool { return awskit.IsCode(err, "ConcurrentModificationException") }, do)
 }
 
 func (h subscriberHandler) resolve(ctx context.Context, r busker.Resource) (subscriberSpec, settings, error) {
-	spec, err := specOf[subscriberSpec](r)
+	spec, err := awskit.SpecOf[subscriberSpec](r)
 	if err != nil {
 		return spec, settings{}, err
 	}

@@ -5,10 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -16,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eventbridgev2/types"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/internal/publish"
 )
 
 // Publisher finds the bus by name. If you publish from another AWS account, use
@@ -41,7 +40,8 @@ func (m Bus) Publisher(ctx context.Context, b busker.Bus) (busker.Publisher, err
 	return NewPublisher(cfg, arn), nil
 }
 
-// NewPublisher publishes to a bus you know the ARN of.
+// NewPublisher publishes to a bus you know the ARN of. The Publisher keeps events with the
+// same subject in order, and its error names each event that wasn't published.
 func NewPublisher(cfg aws.Config, busARN string) busker.Publisher {
 	return publisher{eventbridgev2.NewFromConfig(cfg), busARN, 8}
 }
@@ -54,23 +54,10 @@ type publisher struct {
 	retries int // of an event that AWS throttles or fails on
 }
 
-const (
-	maxEntries = 100
-	maxRequest = 1 << 20 // bytes, over the whole request
-)
+const maxRequest = 1 << 20 // bytes, over the whole request
 
-type pending struct {
-	id    string
-	entry types.PutRawEventsRequestEntry
-	size  int
-	tries int
-}
-
-// Publish sends events in order. AWS can refuse one entry and accept the ones after it, so
-// a request never holds two events with the same subject, and a refused event holds back
-// the ones behind it. The error names each event that wasn't published.
 func (p publisher) Publish(ctx context.Context, events ...busker.Event) error {
-	var queue []pending
+	var queue []publish.Entry[types.PutRawEventsRequestEntry]
 	for _, e := range events {
 		in, err := entry(e)
 		if err != nil {
@@ -80,79 +67,25 @@ func (p publisher) Publish(ctx context.Context, events ...busker.Event) error {
 		for k, v := range in.Metadata {
 			size += len(k) + len(v)
 		}
-		if size > maxRequest {
-			return fmt.Errorf("event %s: it's %d bytes, and EventBridge allows %d", e.ID, size, maxRequest)
-		}
-		queue = append(queue, pending{id: e.ID, entry: in, size: size})
+		queue = append(queue, publish.Entry[types.PutRawEventsRequestEntry]{ID: e.ID, Group: *in.SystemMetadata.EventGroupId, Size: size, Body: in})
 	}
-
-	var failed []error
-	wait := 100 * time.Millisecond
-	for len(queue) > 0 {
-		batch, rest := split(queue)
-		in := &eventbridgev2.PutRawEventsInput{EventBusArn: &p.bus}
-		for _, e := range batch {
-			in.Entries = append(in.Entries, queue[e].entry)
-		}
-		out, err := p.client.PutRawEvents(ctx, in)
-		if err != nil {
-			return errors.Join(append(failed, fmt.Errorf("%d events weren't published, starting with %s: %w", len(queue), queue[0].id, err))...)
-		}
-		again := map[int]bool{}
-		stuck := map[string]bool{}
-		for i, r := range out.Entries {
-			e := &queue[batch[i]]
-			if r.ErrorCode == nil {
-				continue
-			}
-			if code := *r.ErrorCode; code == "Throttling" || code == "InternalError" {
-				if e.tries < p.retries {
-					e.tries++
-					again[batch[i]] = true
-					continue
-				}
-				stuck[*e.entry.SystemMetadata.EventGroupId] = true
-			}
-			failed = append(failed, fmt.Errorf("event %s: %s: %s", e.id, *r.ErrorCode, aws.ToString(r.ErrorMessage)))
-		}
-		var next []pending
-		for i, e := range queue {
-			switch {
-			case rest[i] && stuck[*e.entry.SystemMetadata.EventGroupId]:
-				failed = append(failed, fmt.Errorf("event %s: not sent, because an earlier event with the same subject failed", e.id))
-			case again[i] || rest[i]:
-				next = append(next, e)
-			}
-		}
-		queue = next
-		if len(again) == 0 {
-			wait = 100 * time.Millisecond
-			continue
-		}
-		if err := sleep(ctx, wait); err != nil {
-			return errors.Join(append(failed, fmt.Errorf("%d events weren't published, starting with %s: %w", len(queue), queue[0].id, err))...)
-		}
-		wait = min(wait*2, 5*time.Second)
-	}
-	return errors.Join(failed...)
+	bus := publish.Bus[types.PutRawEventsRequestEntry]{Name: "EventBridge", MaxEntries: 100, MaxRequest: maxRequest, MaxEntry: maxRequest, Retries: p.retries, Send: p.send}
+	return bus.Publish(ctx, queue)
 }
 
-// split picks the next request: positions in queue, and what's left for later.
-func split(queue []pending) (batch []int, rest map[int]bool) {
-	rest = map[int]bool{}
-	groups := map[string]bool{}
-	size := 0
-	for i, e := range queue {
-		group := *e.entry.SystemMetadata.EventGroupId
-		if groups[group] || len(batch) == maxEntries || size+e.size > maxRequest {
-			rest[i] = true
-		} else {
-			batch = append(batch, i)
-			size += e.size
-		}
-		groups[group] = true // even if it was left out, so later events for it wait too
+func (p publisher) send(ctx context.Context, batch []types.PutRawEventsRequestEntry) ([]*publish.Refusal, error) {
+	out, err := p.client.PutRawEvents(ctx, &eventbridgev2.PutRawEventsInput{EventBusArn: &p.bus, Entries: batch})
+	if err != nil {
+		return nil, err
 	}
-	return batch, rest
+	refusals := make([]*publish.Refusal, len(out.Entries))
+	for i, r := range out.Entries {
+		if r.ErrorCode != nil {
+			code := *r.ErrorCode
+			refusals[i] = &publish.Refusal{Code: code, Message: aws.ToString(r.ErrorMessage), Busy: code == "Throttling" || code == "InternalError"}
+		}
+	}
+	return refusals, nil
 }
 
 func entry(e busker.Event) (types.PutRawEventsRequestEntry, error) {

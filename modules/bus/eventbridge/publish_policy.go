@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/iam/types"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/modules/internal/awskit"
 )
 
 // publishPolicyHandler grants publish rights with a managed policy attached to the role.
@@ -19,7 +20,7 @@ type publishPolicyHandler struct{ *session }
 
 func (h publishPolicyHandler) List(ctx context.Context, _ string) ([]busker.Resource, error) {
 	var found []types.Policy
-	pages := iam.NewListPoliciesPaginator(h.iam, &iam.ListPoliciesInput{Scope: types.PolicyScopeTypeLocal, PathPrefix: aws.String(h.iamPath())})
+	pages := iam.NewListPoliciesPaginator(h.iam, &iam.ListPoliciesInput{Scope: types.PolicyScopeTypeLocal, PathPrefix: aws.String(h.IAMPath())})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
@@ -27,20 +28,20 @@ func (h publishPolicyHandler) List(ctx context.Context, _ string) ([]busker.Reso
 		}
 		found = append(found, page.Policies...)
 	}
-	return each(ctx, found, h.describe)
+	return awskit.Each(ctx, found, h.describe)
 }
 
 func (h publishPolicyHandler) describe(ctx context.Context, p types.Policy) (*busker.Resource, error) {
 	policy, err := h.iam.GetPolicy(ctx, &iam.GetPolicyInput{PolicyArn: p.Arn}) // the list leaves out tags
 	if err != nil {
-		return nil, gone(err)
+		return nil, awskit.Gone(err)
 	}
-	if _, err := h.labels("publish-policy", *p.PolicyName, iamTags(policy.Policy.Tags)); err != nil {
+	if _, err := h.Labels("publish-policy", *p.PolicyName, awskit.IAMTags(policy.Policy.Tags)); err != nil {
 		return nil, err
 	}
 	version, err := h.iam.GetPolicyVersion(ctx, &iam.GetPolicyVersionInput{PolicyArn: p.Arn, VersionId: policy.Policy.DefaultVersionId})
 	if err != nil {
-		return nil, gone(err)
+		return nil, awskit.Gone(err)
 	}
 	doc, err := url.QueryUnescape(aws.ToString(version.PolicyVersion.Document))
 	if err != nil {
@@ -51,8 +52,8 @@ func (h publishPolicyHandler) describe(ctx context.Context, p types.Policy) (*bu
 		return nil, err
 	}
 	var spec publishPolicySpec
-	if s := readDocument(doc); len(s) > 0 {
-		spec.Bus, spec.Sources = busInPattern(s[0].Resource), sourcesIn(s[0])
+	if s := awskit.ReadDocument(doc); len(s) > 0 {
+		spec.Bus, spec.Sources = busInPattern(s[0]), sourcesIn(s[0])
 	}
 	if len(roles) > 0 {
 		role, err := h.iam.GetRole(ctx, &iam.GetRoleInput{RoleName: &roles[0]})
@@ -61,40 +62,40 @@ func (h publishPolicyHandler) describe(ctx context.Context, p types.Policy) (*bu
 		}
 		spec.Role = *role.Role.Arn
 	}
-	spec.Drift = drift(map[string]bool{
+	spec.Drift = awskit.Drift(map[string]bool{
 		"other roles": len(roles) < 2,
-		"permissions": sameJSON(doc, publishDocument(h.busPattern(spec.Bus), spec.Sources)),
+		"permissions": awskit.SameJSON(doc, publishDocument(h.busPattern(spec.Bus), spec.Sources)),
 	})
-	r := resource("publish-policy", *p.PolicyName, spec)
+	r := awskit.Resource("publish-policy", *p.PolicyName, spec)
 	return &r, nil
 }
 
 func (h publishPolicyHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := specOf[publishPolicySpec](desired)
+	spec, err := awskit.SpecOf[publishPolicySpec](desired)
 	if err != nil {
 		return err
 	}
 	out, err := h.iam.CreatePolicy(ctx, &iam.CreatePolicyInput{
-		PolicyName: &desired.Name, Path: aws.String(h.iamPath()), Tags: toIAMTags(h.tags(nil)),
+		PolicyName: &desired.Name, Path: aws.String(h.IAMPath()), Tags: awskit.ToIAMTags(h.Tags(nil)),
 		PolicyDocument: aws.String(publishDocument(h.busPattern(spec.Bus), spec.Sources)),
 	})
 	if err != nil {
 		return err
 	}
-	_, err = h.iam.AttachRolePolicy(ctx, &iam.AttachRolePolicyInput{RoleName: aws.String(lastPart(spec.Role)), PolicyArn: out.Policy.Arn})
+	_, err = h.iam.AttachRolePolicy(ctx, &iam.AttachRolePolicyInput{RoleName: aws.String(awskit.LastPart(spec.Role)), PolicyArn: out.Policy.Arn})
 	return err
 }
 
 func (h publishPolicyHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := specOf[publishPolicySpec](live)
+	was, err := awskit.SpecOf[publishPolicySpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := specOf[publishPolicySpec](desired)
+	want, err := awskit.SpecOf[publishPolicySpec](desired)
 	if err != nil {
 		return err
 	}
-	arn := h.iamARN("policy", desired.Name)
+	arn := h.IAMARN("policy", desired.Name)
 	if was.Bus != want.Bus || !slices.Equal(was.Sources, want.Sources) || strings.Contains(was.Drift, "permissions") {
 		// IAM keeps five versions of a policy and refuses a sixth.
 		if err := h.dropVersions(ctx, arn, 4); err != nil {
@@ -110,7 +111,7 @@ func (h publishPolicyHandler) Update(ctx context.Context, live, desired busker.R
 	if err != nil {
 		return err
 	}
-	name := lastPart(want.Role)
+	name := awskit.LastPart(want.Role)
 	if !slices.Contains(roles, name) {
 		if _, err := h.iam.AttachRolePolicy(ctx, &iam.AttachRolePolicyInput{RoleName: &name, PolicyArn: &arn}); err != nil {
 			return err
@@ -120,10 +121,10 @@ func (h publishPolicyHandler) Update(ctx context.Context, live, desired busker.R
 }
 
 func (h publishPolicyHandler) Delete(ctx context.Context, live busker.Resource) error {
-	arn := h.iamARN("policy", live.Name)
+	arn := h.IAMARN("policy", live.Name)
 	roles, err := h.attached(ctx, arn)
 	if err != nil {
-		return gone(err)
+		return awskit.Gone(err)
 	}
 	if err := h.detach(ctx, arn, roles); err != nil {
 		return err
@@ -132,7 +133,7 @@ func (h publishPolicyHandler) Delete(ctx context.Context, live busker.Resource) 
 		return err
 	}
 	_, err = h.iam.DeletePolicy(ctx, &iam.DeletePolicyInput{PolicyArn: &arn})
-	return gone(err)
+	return awskit.Gone(err)
 }
 
 // attached lists the names of roles the policy is attached to.
@@ -154,7 +155,7 @@ func (h publishPolicyHandler) attached(ctx context.Context, arn string) ([]strin
 
 func (h publishPolicyHandler) detach(ctx context.Context, arn string, roles []string) error {
 	for _, r := range roles {
-		if _, err := h.iam.DetachRolePolicy(ctx, &iam.DetachRolePolicyInput{RoleName: &r, PolicyArn: &arn}); gone(err) != nil {
+		if _, err := h.iam.DetachRolePolicy(ctx, &iam.DetachRolePolicyInput{RoleName: &r, PolicyArn: &arn}); awskit.Gone(err) != nil {
 			return err
 		}
 	}
@@ -165,7 +166,7 @@ func (h publishPolicyHandler) detach(ctx context.Context, arn string, roles []st
 func (h publishPolicyHandler) dropVersions(ctx context.Context, arn string, keep int) error {
 	out, err := h.iam.ListPolicyVersions(ctx, &iam.ListPolicyVersionsInput{PolicyArn: &arn}) // at most five, so one page
 	if err != nil {
-		return gone(err)
+		return awskit.Gone(err)
 	}
 	slices.SortFunc(out.Versions, func(a, b types.PolicyVersion) int { return a.CreateDate.Compare(*b.CreateDate) })
 	left := len(out.Versions)
@@ -176,7 +177,7 @@ func (h publishPolicyHandler) dropVersions(ctx context.Context, arn string, keep
 		if v.IsDefaultVersion {
 			continue
 		}
-		if _, err := h.iam.DeletePolicyVersion(ctx, &iam.DeletePolicyVersionInput{PolicyArn: &arn, VersionId: v.VersionId}); gone(err) != nil {
+		if _, err := h.iam.DeletePolicyVersion(ctx, &iam.DeletePolicyVersionInput{PolicyArn: &arn, VersionId: v.VersionId}); awskit.Gone(err) != nil {
 			return err
 		}
 		left--
@@ -185,26 +186,11 @@ func (h publishPolicyHandler) dropVersions(ctx context.Context, arn string, keep
 }
 
 // busPattern matches a bus by name, whatever its generated ID.
-func (s *session) busPattern(name string) string { return s.arn("events", "event-busv2/"+name+"/*") }
+func (s *session) busPattern(name string) string { return s.ARN("events", "event-busv2/"+name+"/*") }
 
 // busInPattern undoes busPattern.
-func busInPattern(pattern string) string {
+func busInPattern(s awskit.Statement) string {
+	pattern, _ := s.Resource.(string)
 	_, rest, _ := strings.Cut(pattern, "event-busv2/")
 	return strings.TrimSuffix(rest, "/*")
-}
-
-func iamTags(tags []types.Tag) map[string]string {
-	out := map[string]string{}
-	for _, t := range tags {
-		out[*t.Key] = *t.Value
-	}
-	return out
-}
-
-func toIAMTags(tags map[string]string) []types.Tag {
-	var out []types.Tag
-	for k, v := range tags {
-		out = append(out, types.Tag{Key: &k, Value: &v})
-	}
-	return out
 }

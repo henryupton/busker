@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eventbridgev2/types"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/modules/internal/awskit"
 )
 
 type busHandler struct{ *session }
@@ -26,20 +27,20 @@ func (h busHandler) List(ctx context.Context, deployment string) ([]busker.Resou
 			return nil, err
 		}
 		for _, b := range page.EventBuses {
-			if aws.ToString(b.EventBusAccountId) == h.account { // the list includes buses shared with us
+			if aws.ToString(b.EventBusAccountId) == h.Account { // the list includes buses shared with us
 				found = append(found, b)
 			}
 		}
 	}
-	return each(ctx, found, h.describe)
+	return awskit.Each(ctx, found, h.describe)
 }
 
 func (h busHandler) describe(ctx context.Context, b types.EventBusSummary) (*busker.Resource, error) {
 	tags, err := h.buses.ListTagsForResource(ctx, &eventbridgev2.ListTagsForResourceInput{ResourceArn: b.EventBusArn})
 	if err != nil {
-		return nil, gone(err)
+		return nil, awskit.Gone(err)
 	}
-	labels, err := h.labels("bus", *b.Name, tags.Tags)
+	labels, err := h.Labels("bus", *b.Name, tags.Tags)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +52,7 @@ func (h busHandler) describe(ctx context.Context, b types.EventBusSummary) (*bus
 	}
 	bus, err := h.buses.DescribeEventBus(ctx, &eventbridgev2.DescribeEventBusInput{EventBusArn: b.EventBusArn})
 	if err != nil {
-		return nil, gone(err)
+		return nil, awskit.Gone(err)
 	}
 	doc, err := h.policy(ctx, *b.EventBusArn)
 	if err != nil {
@@ -61,11 +62,11 @@ func (h busHandler) describe(ctx context.Context, b types.EventBusSummary) (*bus
 	if bus.StorageConfiguration != nil {
 		spec.RetentionDays = int(aws.ToInt32(bus.StorageConfiguration.RetentionPeriodInDays))
 	}
-	for _, s := range readDocument(doc) {
+	for _, s := range awskit.ReadDocument(doc) {
 		spec.Publishers[s.Principal["AWS"]] = sourcesIn(s)
 	}
-	spec.Drift = drift(map[string]bool{"policy": doc == "" || sameJSON(doc, busDocument(*b.EventBusArn, spec.Publishers))})
-	r := resource("bus", *b.Name, spec)
+	spec.Drift = awskit.Drift(map[string]bool{"policy": doc == "" || awskit.SameJSON(doc, busDocument(*b.EventBusArn, spec.Publishers))})
+	r := awskit.Resource("bus", *b.Name, spec)
 	r.HoldsData = true
 	return &r, nil
 }
@@ -74,18 +75,18 @@ func (h busHandler) describe(ctx context.Context, b types.EventBusSummary) (*bus
 func (h busHandler) policy(ctx context.Context, arn string) (string, error) {
 	out, err := h.buses.GetResourcePolicy(ctx, &eventbridgev2.GetResourcePolicyInput{ResourceArn: &arn})
 	if err != nil {
-		return "", gone(err)
+		return "", awskit.Gone(err)
 	}
 	return aws.ToString(out.PolicyDocument), nil
 }
 
 func (h busHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := specOf[busSpec](desired)
+	spec, err := awskit.SpecOf[busSpec](desired)
 	if err != nil {
 		return err
 	}
 	out, err := h.buses.CreateEventBus(ctx, &eventbridgev2.CreateEventBusInput{
-		Name: &desired.Name, StorageConfiguration: storage(spec), Tags: h.tags(spec.Labels),
+		Name: &desired.Name, StorageConfiguration: storage(spec), Tags: h.Tags(spec.Labels),
 	})
 	if err != nil {
 		return err
@@ -97,11 +98,11 @@ func (h busHandler) Create(ctx context.Context, desired busker.Resource) error {
 }
 
 func (h busHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := specOf[busSpec](live)
+	was, err := awskit.SpecOf[busSpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := specOf[busSpec](desired)
+	want, err := awskit.SpecOf[busSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -128,7 +129,7 @@ func (h busHandler) Delete(ctx context.Context, live busker.Resource) error {
 	if err != nil || arn == "" {
 		return err
 	}
-	if _, err := h.buses.DeleteEventBus(ctx, &eventbridgev2.DeleteEventBusInput{EventBusArn: &arn}); gone(err) != nil {
+	if _, err := h.buses.DeleteEventBus(ctx, &eventbridgev2.DeleteEventBusInput{EventBusArn: &arn}); awskit.Gone(err) != nil {
 		return err
 	}
 	return h.waitGone(ctx, arn)
@@ -141,7 +142,7 @@ func storage(spec busSpec) *types.StorageConfiguration {
 func (h busHandler) putPolicy(ctx context.Context, arn string, publishers map[string][]string) error {
 	if len(publishers) == 0 {
 		_, err := h.buses.DeleteResourcePolicy(ctx, &eventbridgev2.DeleteResourcePolicyInput{ResourceArn: &arn})
-		return gone(err)
+		return awskit.Gone(err)
 	}
 	_, err := h.buses.PutResourcePolicy(ctx, &eventbridgev2.PutResourcePolicyInput{ResourceArn: &arn, PolicyDocument: aws.String(busDocument(arn, publishers))})
 	return err
@@ -149,7 +150,7 @@ func (h busHandler) putPolicy(ctx context.Context, arn string, publishers map[st
 
 // retag works for anything the new EventBridge API can tag.
 func (s *session) retag(ctx context.Context, arn string, live, want map[string]string) error {
-	set, remove := changedTags(live, want)
+	set, remove := awskit.ChangedTags(live, want)
 	if len(set) > 0 {
 		if _, err := s.buses.TagResource(ctx, &eventbridgev2.TagResourceInput{ResourceArn: &arn, Tags: set}); err != nil {
 			return err
@@ -189,9 +190,9 @@ var errNotYet = errors.New("still waiting for the bus")
 
 // wait polls the bus until done. done gets nil if the bus doesn't exist.
 func (h busHandler) wait(ctx context.Context, arn string, done func(*eventbridgev2.DescribeEventBusOutput) (bool, error)) error {
-	return retry(ctx, busTimeout, func(err error) bool { return errors.Is(err, errNotYet) }, func() error {
+	return awskit.Retry(ctx, busTimeout, func(err error) bool { return errors.Is(err, errNotYet) }, func() error {
 		bus, err := h.buses.DescribeEventBus(ctx, &eventbridgev2.DescribeEventBusInput{EventBusArn: &arn})
-		if gone(err) != nil {
+		if awskit.Gone(err) != nil {
 			return err
 		}
 		if err != nil {

@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/modules/internal/awskit"
 )
 
 // apiDestinationHandler manages the URLs EventBridge posts to. Like connections, they
@@ -25,7 +26,7 @@ func (h apiDestinationHandler) List(ctx context.Context, deployment string) ([]b
 			return nil, err
 		}
 		for _, d := range page.ApiDestinations {
-			out = append(out, resource("api-destination", *d.Name, apiDestinationSpec{
+			out = append(out, awskit.Resource("api-destination", *d.Name, apiDestinationSpec{
 				URL: aws.ToString(d.InvocationEndpoint), Connection: nameInARN(aws.ToString(d.ConnectionArn)), MaxPerSecond: int(aws.ToInt32(d.InvocationRateLimitPerSecond)),
 			}))
 		}
@@ -61,11 +62,11 @@ func (h apiDestinationHandler) Update(ctx context.Context, _, desired busker.Res
 
 func (h apiDestinationHandler) Delete(ctx context.Context, live busker.Resource) error {
 	_, err := h.classic.DeleteApiDestination(ctx, &classic.DeleteApiDestinationInput{Name: &live.Name})
-	return gone(err)
+	return awskit.Gone(err)
 }
 
 func (h apiDestinationHandler) read(ctx context.Context, r busker.Resource) (apiDestinationSpec, *string, error) {
-	spec, err := specOf[apiDestinationSpec](r)
+	spec, err := awskit.SpecOf[apiDestinationSpec](r)
 	if err != nil {
 		return spec, nil, err
 	}

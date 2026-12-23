@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/modules/internal/awskit"
 )
 
 // connectionHandler copies a secret into an EventBridge connection. AWS never returns the
@@ -33,7 +34,7 @@ func (h connectionHandler) List(ctx context.Context, deployment string) ([]buske
 			}
 		}
 		if in.NextToken = page.NextToken; in.NextToken == nil {
-			return each(ctx, found, h.describe)
+			return awskit.Each(ctx, found, h.describe)
 		}
 	}
 }
@@ -41,14 +42,14 @@ func (h connectionHandler) List(ctx context.Context, deployment string) ([]buske
 func (h connectionHandler) describe(ctx context.Context, name string) (*busker.Resource, error) {
 	out, err := h.classic.DescribeConnection(ctx, &classic.DescribeConnectionInput{Name: &name})
 	if err != nil {
-		return nil, gone(err)
+		return nil, awskit.Gone(err)
 	}
 	var spec connectionSpec
 	spec.Secret, spec.SecretVersion, _ = strings.Cut(aws.ToString(out.Description), versionMark)
 	if out.AuthParameters != nil && out.AuthParameters.ApiKeyAuthParameters != nil {
 		spec.Header = aws.ToString(out.AuthParameters.ApiKeyAuthParameters.ApiKeyName)
 	}
-	r := resource("connection", name, spec)
+	r := awskit.Resource("connection", name, spec)
 	return &r, nil
 }
 
@@ -84,16 +85,16 @@ func (h connectionHandler) Update(ctx context.Context, _, desired busker.Resourc
 
 func (h connectionHandler) Delete(ctx context.Context, live busker.Resource) error {
 	_, err := h.classic.DeleteConnection(ctx, &classic.DeleteConnectionInput{Name: &live.Name})
-	return gone(err)
+	return awskit.Gone(err)
 }
 
 // read fetches the version of the secret that the plan named.
 func (h connectionHandler) read(ctx context.Context, r busker.Resource) (connectionSpec, *string, error) {
-	spec, err := specOf[connectionSpec](r)
+	spec, err := awskit.SpecOf[connectionSpec](r)
 	if err != nil {
 		return spec, nil, err
 	}
-	id := strings.TrimPrefix(spec.Secret, secretStore)
+	id := strings.TrimPrefix(spec.Secret, awskit.SecretStore)
 	out, err := h.secrets.GetSecretValue(ctx, &secretsmanager.GetSecretValueInput{SecretId: &id, VersionId: &spec.SecretVersion})
 	if err != nil {
 		return spec, nil, fmt.Errorf("read secret %s: %w", spec.Secret, err)
@@ -111,11 +112,11 @@ func (s *session) withSecretVersions(ctx context.Context, desired []busker.Resou
 		if r.Kind != "connection" {
 			continue
 		}
-		spec, err := specOf[connectionSpec](r)
+		spec, err := awskit.SpecOf[connectionSpec](r)
 		if err != nil {
 			return err
 		}
-		id := strings.TrimPrefix(spec.Secret, secretStore)
+		id := strings.TrimPrefix(spec.Secret, awskit.SecretStore)
 		out, err := s.secrets.DescribeSecret(ctx, &secretsmanager.DescribeSecretInput{SecretId: &id})
 		if err != nil {
 			return fmt.Errorf("look up secret %s: %w", spec.Secret, err)
@@ -128,7 +129,7 @@ func (s *session) withSecretVersions(ctx context.Context, desired []busker.Resou
 		if spec.SecretVersion == "" {
 			return fmt.Errorf("secret %s has no current version", spec.Secret)
 		}
-		desired[i] = resource(r.Kind, r.Name, spec)
+		desired[i] = awskit.Resource(r.Kind, r.Name, spec)
 	}
 	return nil
 }

@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/modules/internal/awskit"
 	"github.com/henryupton/busker/reconcile"
 )
 
@@ -27,24 +27,7 @@ type Config struct {
 	AccountID string `json:"account_id" jsonschema_description:"The AWS account to create the bus in. busker stops if your credentials belong to another one."`
 }
 
-var (
-	regionPattern  = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]+$`)
-	accountPattern = regexp.MustCompile(`^[0-9]{12}$`)
-)
-
-func (c Config) Validate() error {
-	switch {
-	case c.Region == "":
-		return errors.New("region is required")
-	case !regionPattern.MatchString(c.Region):
-		return fmt.Errorf("region %q isn't an AWS Region", c.Region)
-	case c.AccountID == "":
-		return errors.New("account_id is required")
-	case !accountPattern.MatchString(c.AccountID):
-		return errors.New("account_id must be 12 digits, in quotes") // unquoted, YAML drops a leading zero
-	}
-	return nil
-}
+func (c Config) Validate() error { return awskit.ValidateAccount(c.Region, c.AccountID) }
 
 func (Bus) Describe() busker.Description {
 	return busker.Description{
@@ -67,7 +50,7 @@ func (m Bus) Plan(ctx context.Context, b busker.Broker) (busker.Plan, error) {
 	if err != nil {
 		return busker.Plan{}, err
 	}
-	desired, err := resources(b, s.account)
+	desired, err := resources(b, s.Account)
 	if err != nil {
 		return busker.Plan{}, err
 	}
@@ -109,7 +92,7 @@ func (m Bus) Report(ctx context.Context, b busker.Broker) (string, error) {
 	if arn == "" {
 		return "", fmt.Errorf("bus %q doesn't exist", name)
 	}
-	_, remote := publishers(b.Sources, s.account)
+	_, remote := awskit.Publishers(b.Sources, s.Account)
 	return report(arn, remote), nil
 }
 
@@ -120,7 +103,7 @@ func report(busARN string, remote map[string][]string) string {
 		out.WriteString("\nThese roles are in other AWS accounts, so they each need a policy there too:\n")
 	}
 	for _, role := range slices.Sorted(maps.Keys(remote)) {
-		doc := document(statement{Effect: "Allow", Action: "events:PutRawEvents", Resource: busARN, Condition: onlySources(remote[role])})
+		doc := awskit.Document(awskit.Statement{Effect: "Allow", Action: "events:PutRawEvents", Resource: busARN, Condition: onlySources(remote[role])})
 		fmt.Fprintf(&out, "\n%s\n%s\n", role, doc)
 	}
 	return out.String()

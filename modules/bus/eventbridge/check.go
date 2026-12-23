@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/modules/internal/awskit"
 )
 
 // AWS's fixed limits: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html
@@ -14,8 +15,6 @@ const (
 	maxFilterBytes   = 4096
 	maxExpression    = 8192
 )
-
-const secretStore = "aws-secretsmanager:"
 
 // Check reports what EventBridge can't do, before anything calls AWS.
 func (Bus) Check(b busker.Broker) []error {
@@ -76,21 +75,13 @@ func checkEndpoint(e busker.Endpoint, c Config) error {
 		if e.Secret == "" {
 			return errors.New("EventBridge needs auth on an http destination")
 		}
-		if !strings.HasPrefix(e.Secret, secretStore) {
+		if !strings.HasPrefix(e.Secret, awskit.SecretStore) {
 			return errors.New("EventBridge can only read secrets from aws-secretsmanager")
 		}
 	case "aws-sqs":
-		if arnField(e.Address, 3) != c.Region || arnField(e.Address, 4) != c.AccountID {
+		if awskit.ARNField(e.Address, 3) != c.Region || awskit.ARNField(e.Address, 4) != c.AccountID {
 			return errors.New("the queue must be in the bus's own account and Region")
 		}
 	}
 	return nil
-}
-
-// arnField returns one colon-separated part of an ARN: 3 is the Region and 4 the account.
-func arnField(arn string, i int) string {
-	if parts := strings.SplitN(arn, ":", 6); len(parts) == 6 {
-		return parts[i]
-	}
-	return ""
 }

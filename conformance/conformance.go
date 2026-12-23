@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/internal/pause"
 )
 
 // Harness connects the suite to one bus.
@@ -210,7 +211,7 @@ func (s *suite) first(ctx context.Context) {
 		s.check("keeps each subject in order", func() error { return s.eventually(ctx, func() error { return s.inOrder(ctx) }) })
 	}
 	s.check("doesn't deliver what it shouldn't", func() error {
-		if err := pause(ctx, time.Until(quiet)); err != nil {
+		if err := pause.For(ctx, time.Until(quiet)); err != nil {
 			return err
 		}
 		return s.absent(ctx, "ignored-1", "later-1", "stolen-1", "forged-1")
@@ -363,18 +364,9 @@ func (s *suite) eventually(ctx context.Context, do func() error) error {
 		if err == nil || time.Now().After(deadline) {
 			return err
 		}
-		if err := pause(ctx, s.Poll); err != nil {
+		if err := pause.For(ctx, s.Poll); err != nil {
 			return err
 		}
-	}
-}
-
-func pause(ctx context.Context, d time.Duration) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(d):
-		return nil
 	}
 }
 
