@@ -149,6 +149,23 @@ type Change struct {
 	Fields  []string  `json:"fields,omitempty"` // spec fields that differ
 }
 
+// Resource is the desired resource, or the live one if the change is a delete.
+func (c Change) Resource() Resource {
+	if c.Desired != nil {
+		return *c.Desired
+	}
+	return *c.Live
+}
+
 type Plan struct {
 	Changes []Change `json:"changes"`
 }
+
+// ApplyError reports an apply that stopped partway. Done lists the changes already made.
+type ApplyError struct {
+	Done []Change
+	Err  error
+}
+
+func (e *ApplyError) Error() string { return e.Err.Error() }
+func (e *ApplyError) Unwrap() error { return e.Err }

@@ -80,11 +80,7 @@ func (q Queue) Apply(_ context.Context, p busker.Plan) error { return record(q.L
 
 func record(log *[]string, module string, p busker.Plan) error {
 	for _, c := range p.Changes {
-		r := c.Desired
-		if r == nil {
-			r = c.Live
-		}
-		*log = append(*log, module+": "+string(c.Action)+" "+r.Name)
+		*log = append(*log, module+": "+string(c.Action)+" "+c.Resource().Name)
 	}
 	return nil
 }
