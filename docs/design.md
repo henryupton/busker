@@ -1,6 +1,6 @@
 # busker design
 
-**Status:** draft for review. The current release, `v0.1.0`, is an EventBridge-only version built on Terraform. This design replaces it.
+**Status:** agreed. The current release, `v0.1.0`, is an EventBridge-only version built on Terraform. This design replaces it.
 
 busker is a language for brokering events. You declare who publishes, where events can go and which events go where. A bus module turns that into working infrastructure, and you choose the bus: Amazon EventBridge, Google Cloud Pub/Sub, Amazon Kinesis Data Streams or Amazon MSK.
 
@@ -77,7 +77,7 @@ subscription:
   source: billing
   events: [invoice_paid]
   destination: crm
-  requires: [ordering]
+  ordered: true
   attempts: 5
   payload:
     email: $.data.customer.email
@@ -92,12 +92,12 @@ subscription:
 | `driver`, `with` | bus, source, destination | The module, and the settings only that module reads |
 | `enabled` | source, destination, subscription | `false` stops publishing and delivery for the item and for subscriptions that use it. Streams, topics and dead-letter queues stay, so their events are kept |
 | `labels` | all | Free-form pairs, copied to cloud tags where the service supports them. busker doesn't interpret them |
-| `retention` | bus | How long the bus keeps events for replay. Each module validates its own range |
+| `retention` | bus | Whole days the bus keeps events for replay. Defaults to `7d`. Each module validates its own range |
 | `events` | source | The event types this source publishes |
 | `source`, `events` | subscription | What to deliver. `*` in `source` means each declared source, and `*` in `events` means no type filter |
-| `requires` | subscription | Capabilities the bus must have. `busker check` fails if it doesn't |
+| `ordered` | subscription | `true` delivers events with the same `source` and `subject` in the order they were published. Defaults to `false`. `busker check` fails if the bus can't do it |
 | `attempts` | subscription | Deliveries to try before dead-lettering. Defaults to 5 |
-| `payload` | subscription | The delivered body. Values starting `$.` are dot paths into the event, and other values are literals. Omit it to deliver the whole event |
+| `payload` | subscription | The delivered body. Values starting `$.` are dot paths into the event, and other values are literals. A path that finds nothing leaves its field out. Omit `payload` to deliver the whole event |
 
 ### Source drivers
 
@@ -122,12 +122,12 @@ The message body is the full JSON event on each bus. Routing fields are repeated
 
 | Bus | `source` and `type` | `subject` |
 |---|---|---|
-| EventBridge | `Source` and `DetailType` | In the body only |
+| EventBridge | Metadata `ce-source` and `ce-type` | Event group |
 | Pub/Sub | Attributes `ce-source` and `ce-type` | Ordering key |
 | Kinesis | In the body only, which Lambda can filter on | Partition key |
 | MSK | Headers `ce_source` and `ce_type` | Record key |
 
-On EventBridge, each rule matches the body's `source` as well as the `Source` field, because AWS only checks the field.
+On EventBridge, AWS checks the metadata against the publisher's permissions, but not the body. Each subscriber therefore filters on both, and an event whose body names a different source isn't delivered.
 
 ## What each bus guarantees
 
@@ -135,19 +135,21 @@ These hold on each bus, and the conformance suite tests them:
 
 - Events are delivered at least once, so a consumer can see duplicates.
 - A subscription receives only the sources and types it names.
-- A source can't publish as another source.
-- An event that uses up its attempts goes to a dead-letter queue belonging to its subscription.
+- The identity given to a source can't publish as another source. An administrator with broad access to the account still can.
+- An event that uses up its attempts is recorded in a dead-letter queue belonging to its subscription.
 - A slow or failing destination doesn't hold up other subscriptions.
 - A new or re-enabled subscription starts with events published from then on. It doesn't catch up on older ones.
 
-Two things vary, so each is a named capability:
+On EventBridge, the dead-letter record names the event and says why it failed. The event itself stays on the bus until retention ends. On the other buses the queue holds the event.
+
+Some features depend on the bus, so each is a named capability:
 
 | Capability | EventBridge | Pub/Sub | Kinesis | MSK |
 |---|---|---|---|---|
-| `ordering` | no | yes | yes | yes |
+| `ordering` | yes | yes | yes | yes |
 | `rate-limit` | yes | no | no | no |
 
-`ordering` means events with the same `source` and `subject` arrive in the order they were published. An event that is dead-lettered drops out of that order, and the events behind it carry on.
+An event that is dead-lettered drops out of its order, and the events behind it carry on. While it's being retried, an ordered subscription may hold up its other events too: EventBridge [holds all of them](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-ordering.html), and the others hold a partition.
 
 `rate-limit` means the bus honours `max_per_second` on an `http` destination. Setting it on a bus without this capability fails `busker check`.
 
@@ -187,6 +189,11 @@ type BusModule interface {
 type Provisioner interface {
 	Plan(ctx context.Context, b Broker) (Plan, error)
 	Apply(ctx context.Context, p Plan) error
+}
+
+// Checker is optional. It reports problems busker can find without calling a cloud.
+type Checker interface {
+	Check(b Broker) []error
 }
 
 // Consumer is for buses that can't deliver events themselves.
@@ -257,6 +264,7 @@ tag:   busker:deployment = <deployment>
 - Names that are too long for a service keep the prefix and end in a short hash.
 - GCP label keys can't contain a colon, so the label there is `busker-deployment`.
 - Some resources can't be tagged, such as EventBridge connections. The name alone marks those.
+- busker only creates kinds of resource it can list later. For example, it grants publish rights with a named IAM policy attached to the role, because AWS can't search for inline policies.
 - If a resource has the right name but the wrong tag, busker stops with an error and leaves it alone.
 
 ### The reconcile toolkit
@@ -268,6 +276,7 @@ type Resource struct {
 	Kind      string
 	Name      string
 	Spec      map[string]any
+	Fixed     []string // spec fields that can't change in place
 	HoldsData bool
 }
 
@@ -282,14 +291,14 @@ func Diff(desired, live []Resource) Plan
 ```
 
 - `Diff` compares only the fields busker declares, so defaults the cloud fills in don't show up as changes.
-- When a changed field can't be updated in place, the plan shows a replacement.
+- When a field in `Fixed` changes, the plan shows a replacement.
 - Create accepts "already exists" when the live resource matches. Some APIs lag: MSK's topic API can be [about a minute behind](https://docs.aws.amazon.com/msk/latest/developerguide/msk-topic-operations-information.html).
 
 ### Applying
 
 busker creates and updates destinations first and then the bus. It deletes in the opposite order, so a rule goes before the queue it points at. To do that it splits each plan and calls `Apply` once for each half. If an apply fails, it reports what was done, and running it again carries on from there.
 
-**Deleting events needs a flag.** busker refuses to delete or replace a resource that holds events (a stream, topic, archive or dead-letter queue) unless you pass `--allow-data-loss`. An empty dead-letter queue doesn't count, provided the service can report that it's empty.
+**Deleting events needs a flag.** busker refuses to delete or replace a resource that holds events (a bus, stream, topic or dead-letter queue) unless you pass `--allow-data-loss`. An empty dead-letter queue doesn't count, provided the service can report that it's empty.
 
 **There is no lock.** Two applies to one deployment at the same time can conflict, so run applies from one CI job with a concurrency group.
 
@@ -330,15 +339,18 @@ If the write to the dead-letter queue also fails, the worker reports a failure t
 
 | | EventBridge | Pub/Sub | Kinesis | MSK |
 |---|---|---|---|---|
-| **Per deployment** | Bus, archive, bus policy | none | none | none |
-| **Per source** | A policy statement limited to its `source` | Topic with a publish grant | Stream with a resource policy | Topic, and a policy on the publisher's role |
-| **Per subscription** | Rule, target, dead-letter queue | Subscription per source, dead-letter topic, Cloud Run worker | Lambda worker, event source mapping per source, dead-letter queue | Same as Kinesis |
-| **Replay from** | Archive | Topic retention | Stream retention | Topic retention |
+| **Per deployment** | Bus, with a resource policy for publishers in other accounts | none | none | none |
+| **Per source** | Publish policy on the source's role, limited to its `source` | Topic with a publish grant | Stream with a resource policy | Topic, and a policy on the publisher's role |
+| **Per subscription** | Subscriber per source, delivery role, dead-letter queue. Each `http` destination adds a connection and an API destination | Subscription per source, dead-letter topic, Cloud Run worker | Lambda worker, event source mapping per source, dead-letter queue | Same as Kinesis |
+| **Replay from** | Bus retention | Topic retention | Stream retention | Topic retention |
 
 Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish permissions stop at that level. Kinesis charges for each stream, so many small sources cost more there.
 
 ### Limits to know about
 
+- **EventBridge:** the module uses the [Custom Event Bus](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-what-is.html) that AWS released in September 2026, which has ordering and retention built in. AWS now calls the older rules-and-targets bus "Classic", and busker doesn't support it. The new bus isn't in [every Region](https://docs.aws.amazon.com/eventbridge/latest/userguide/feature-availability.html).
+- **EventBridge ordering to a queue:** an ordered subscription to `aws-sqs` needs a FIFO queue, which `busker check` enforces.
+- **Publishers in another AWS account:** their account must also allow the role to publish. busker prints the policy they need.
 - **Kinesis:** each shard allows [five reads a second](https://docs.aws.amazon.com/streams/latest/dev/kinesis-record-processor-additional-considerations.html), shared between its readers. `busker check` allows five subscriptions per source, or up to 20 with `enhanced_fan_out: true`.
 - **MSK:** you bring a provisioned cluster running [Kafka 3.6 or later](https://docs.aws.amazon.com/msk/latest/developerguide/msk-topic-operations-information.html) with IAM authentication. MSK Serverless isn't supported, because AWS's topic API doesn't cover it. Lambda also needs a network path from the cluster's VPC.
 - **MSK worker crashes:** the worker handles its own delivery failures, but a crash or timeout is retried by Lambda. Limiting those retries needs [provisioned pollers](https://docs.aws.amazon.com/lambda/latest/dg/kafka-retry-configurations.html), so the module turns them on.
@@ -391,11 +403,12 @@ The module interfaces can change until `v0.3.0`, when two very different buses h
 
 The Python package and Terraform modules are removed in `v0.2.0`. The topology page and the example carry over.
 
-## Open decisions
+## Decisions
 
-| Decision | Recommended | Alternative |
+| Decision | Chosen | Turned down |
 |---|---|---|
-| Message format | CloudEvents, because libraries exist in most languages | Keep the `v0.1.0` names (`event_type`, `entity_id`, `occurred_at`, `payload`), which existing users already have |
-| `owner`, `tier` and `escalation` | Replace them with free-form `labels`, because each organisation has its own rules | Keep `owner` as a required field |
+| Message format | CloudEvents, because libraries exist in most languages | The `v0.1.0` field names |
+| `owner`, `tier` and `escalation` | Free-form `labels`, because each organisation has its own rules | `owner` as a required field |
 | Kinesis streams | One per source, so a source can't publish as another | One shared stream, which is cheaper but can't enforce that |
-| MSK publishers | Same AWS account only at first, because access from other accounts means editing a policy on a cluster busker doesn't own | Support other accounts from the start |
+| MSK publishers | Same AWS account only at first, because access from other accounts means editing a policy on a cluster busker doesn't own | Other accounts from the start |
+| External modules | Go packages compiled into your own busker | Executables speaking JSON, and RPC plugins |
