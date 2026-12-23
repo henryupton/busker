@@ -117,6 +117,9 @@ Events are [CloudEvents 1.0](https://cloudevents.io) in JSON. Any system can pub
 | `subject` | yes | What the event is about, such as an invoice ID. It's the ordering key |
 | `time` | yes | When it happened |
 | `data` | yes | The body |
+| `datacontenttype` | no | Always JSON for now, so `application/json` |
+
+`Publisher` keeps events with the same subject in the order you give them. If the bus refuses one, those behind it wait, and if it runs out of retries they aren't sent.
 
 The message body is the full JSON event on each bus. Routing fields are repeated wherever the bus can filter on them:
 
@@ -298,12 +301,15 @@ func Diff(desired, live []Resource) Plan
 ```
 
 - `Diff` compares only the fields busker declares, so defaults the cloud fills in don't show up as changes.
+- Settings that aren't in the YAML, such as a subscriber's batch size, are checked too. If someone has changed one, the plan shows it as `drift` and an apply puts it back.
 - When a field in `Fixed` changes, the plan shows a replacement.
 - Create accepts "already exists" when the live resource matches. Some APIs lag: MSK's topic API can be [about a minute behind](https://docs.aws.amazon.com/msk/latest/developerguide/msk-topic-operations-information.html).
 
 ### Applying
 
 busker creates and updates destinations first and then the bus. It deletes in the opposite order, so a rule goes before the queue it points at. To do that it splits each plan and calls `Apply` once for each half. If an apply fails, it reports what was done, and running it again carries on from there.
+
+**An apply waits for the cloud to catch up.** List APIs can take a minute to show something new, and busker can't plan around or destroy what it can't see. `reconcile.Settle` waits until each changed resource is listed and reads back as it was written.
 
 **Deleting events needs a flag.** busker refuses to delete or replace a resource that holds events (a bus, stream, topic or dead-letter queue) unless you pass `--allow-data-loss`. An empty dead-letter queue doesn't count, provided the service can report that it's empty.
 
@@ -359,7 +365,7 @@ Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish 
 - **EventBridge settings:** `with:` needs `region` and `account_id`. busker stops if your credentials belong to another account.
 - **EventBridge bus quota:** an account can have [five buses per Region](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html) until you ask AWS for more, and each deployment uses one.
 - **EventBridge sizes:** a subscription's filter can be 4,096 bytes and its converted `payload` 8,192 characters. `busker check` enforces both.
-- **EventBridge changes:** AWS can't change a subscriber's destination or ordering in place. busker creates the new subscriber before deleting the old one, so events around the change can arrive twice but none are missed.
+- **EventBridge changes:** AWS can't change a subscriber's destination or ordering in place. busker creates the new subscriber before deleting the old one, so events published during the change aren't missed, though some can arrive twice. An event the old subscriber was still retrying isn't delivered. It stays on the bus until retention ends.
 - **EventBridge ordering to a queue:** an ordered subscription to `aws-sqs` needs a FIFO queue, which `busker check` enforces.
 - **Publishers in another AWS account:** their account must also allow the role to publish. busker prints the policy they need.
 - **Kinesis:** each shard allows [five reads a second](https://docs.aws.amazon.com/streams/latest/dev/kinesis-record-processor-additional-considerations.html), shared between its readers. `busker check` allows five subscriptions per source, or up to 20 with `enhanced_fan_out: true`.
