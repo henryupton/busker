@@ -1,0 +1,172 @@
+[
+  {
+    "kind": "bus",
+    "name": "busker-prod--bus",
+    "spec": {
+      "labels": null,
+      "publishers": {
+        "arn:aws:iam::222222222222:role/orders": [
+          "orders"
+        ]
+      },
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "publish-policy",
+    "name": "busker-prod--publish--billing",
+    "spec": {
+      "bus": "busker-prod--bus",
+      "role": "arn:aws:iam::111111111111:role/billing",
+      "sources": [
+        "billing"
+      ]
+    },
+    "fixed": [
+      "role"
+    ]
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--crm-invoice-paid--dead",
+    "spec": {
+      "fifo": false,
+      "labels": null
+    },
+    "fixed": [
+      "fifo"
+    ],
+    "holds_data": true
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--ledger-all--dead.fifo",
+    "spec": {
+      "fifo": true,
+      "labels": null
+    },
+    "fixed": [
+      "fifo"
+    ],
+    "holds_data": true
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--paused--dead",
+    "spec": {
+      "fifo": false,
+      "labels": null
+    },
+    "fixed": [
+      "fifo"
+    ],
+    "holds_data": true
+  },
+  {
+    "kind": "connection",
+    "name": "busker-prod--crm",
+    "spec": {
+      "header": "Api-Key",
+      "secret": "aws-secretsmanager:crm/api-key"
+    }
+  },
+  {
+    "kind": "api-destination",
+    "name": "busker-prod--crm",
+    "spec": {
+      "connection": "busker-prod--crm",
+      "max_per_second": 50,
+      "url": "https://crm.example.com/events"
+    }
+  },
+  {
+    "kind": "delivery-role",
+    "name": "busker-prod--crm-invoice-paid--deliver",
+    "spec": {
+      "dead_letter": "busker-prod--crm-invoice-paid--dead",
+      "port": "http",
+      "target": "busker-prod--crm"
+    }
+  },
+  {
+    "kind": "delivery-role",
+    "name": "busker-prod--ledger-all--deliver",
+    "spec": {
+      "dead_letter": "busker-prod--ledger-all--dead.fifo",
+      "port": "aws-sqs",
+      "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo"
+    }
+  },
+  {
+    "kind": "subscriber",
+    "name": "busker-prod--crm-invoice-paid--billing",
+    "spec": {
+      "attempts": 5,
+      "bus": "busker-prod--bus",
+      "dead_letter": "busker-prod--crm-invoice-paid--dead",
+      "labels": null,
+      "ordered": false,
+      "port": "http",
+      "role": "busker-prod--crm-invoice-paid--deliver",
+      "source": "billing",
+      "target": "busker-prod--crm",
+      "transform": "{% {\"email\": $events.Data.`data`.`customer`.`email`, \"event_name\": \"invoice_paid\"} %}",
+      "types": [
+        "invoice_paid"
+      ]
+    },
+    "fixed": [
+      "bus",
+      "ordered",
+      "port",
+      "target"
+    ]
+  },
+  {
+    "kind": "subscriber",
+    "name": "busker-prod--ledger-all--billing",
+    "spec": {
+      "attempts": 5,
+      "bus": "busker-prod--bus",
+      "dead_letter": "busker-prod--ledger-all--dead.fifo",
+      "labels": null,
+      "ordered": true,
+      "port": "aws-sqs",
+      "role": "busker-prod--ledger-all--deliver",
+      "source": "billing",
+      "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
+      "transform": "",
+      "types": null
+    },
+    "fixed": [
+      "bus",
+      "ordered",
+      "port",
+      "target"
+    ]
+  },
+  {
+    "kind": "subscriber",
+    "name": "busker-prod--ledger-all--orders",
+    "spec": {
+      "attempts": 5,
+      "bus": "busker-prod--bus",
+      "dead_letter": "busker-prod--ledger-all--dead.fifo",
+      "labels": null,
+      "ordered": true,
+      "port": "aws-sqs",
+      "role": "busker-prod--ledger-all--deliver",
+      "source": "orders",
+      "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
+      "transform": "",
+      "types": null
+    },
+    "fixed": [
+      "bus",
+      "ordered",
+      "port",
+      "target"
+    ]
+  }
+]

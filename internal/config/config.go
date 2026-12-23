@@ -234,6 +234,15 @@ func (p *problems) name(name, stem string) {
 	}
 }
 
+// labels keeps busker's own tag names free, because they mark what a deployment owns.
+func (p *problems) labels(labels map[string]string) {
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		if strings.HasPrefix(key, "busker:") || strings.HasPrefix(key, "busker-") {
+			p.add("label %q is reserved for busker", key)
+		}
+	}
+}
+
 func (p *problems) with(with map[string]any) json.RawMessage {
 	if len(with) == 0 {
 		return nil
@@ -255,6 +264,7 @@ func parseBus(body []byte, _ string) (Bus, problems) {
 	d := doc.Bus
 	var p problems
 	p.name(d.Name, "")
+	p.labels(d.Labels)
 	if len(d.Name) > maxBusName {
 		p.add("name can be at most %d characters", maxBusName)
 	}
@@ -279,6 +289,7 @@ func parseSource(body []byte, stem string) (Source, problems) {
 	d := doc.Source
 	var p problems
 	p.name(d.Name, stem)
+	p.labels(d.Labels)
 	p.require("driver", d.Driver)
 	if len(d.Events) == 0 {
 		p.add("events is required")
@@ -309,6 +320,7 @@ func parseDestination(body []byte, stem string) (Destination, problems) {
 	d := doc.Destination
 	var p problems
 	p.name(d.Name, stem)
+	p.labels(d.Labels)
 	p.require("driver", d.Driver)
 	return Destination{
 		Name: d.Name, Description: d.Description, Driver: d.Driver, Enabled: on(d.Enabled),
@@ -324,6 +336,7 @@ func parseSubscription(body []byte, stem string) (Subscription, problems) {
 	d := doc.Subscription
 	var p problems
 	p.name(d.Name, stem)
+	p.labels(d.Labels)
 	p.require("source", d.Source)
 	p.require("destination", d.Destination)
 	attempts := defaultAttempts

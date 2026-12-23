@@ -91,7 +91,7 @@ subscription:
 | `name` | all | Lowercase letters, digits and single hyphens. Matches the filename, except in `bus.yml`, where it names the deployment (20 characters at most) |
 | `driver`, `with` | bus, source, destination | The module, and the settings only that module reads |
 | `enabled` | source, destination, subscription | `false` stops publishing and delivery for the item and for subscriptions that use it. Streams, topics and dead-letter queues stay, so their events are kept |
-| `labels` | all | Free-form pairs, copied to cloud tags where the service supports them. busker doesn't interpret them |
+| `labels` | all | Free-form pairs, copied to cloud tags where the service supports them. busker doesn't interpret them. Keys starting `busker:` or `busker-` are reserved |
 | `retention` | bus | Whole days the bus keeps events for replay. Defaults to `7d`. Each module validates its own range |
 | `events` | source | The event types this source publishes |
 | `source`, `events` | subscription | What to deliver. `*` in `source` means each declared source, and `*` in `events` means no type filter |
@@ -350,6 +350,7 @@ Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish 
 ### Limits to know about
 
 - **EventBridge:** the module uses the [Custom Event Bus](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-what-is.html) that AWS released in September 2026, which has ordering and retention built in. AWS now calls the older rules-and-targets bus "Classic", and busker doesn't support it. The new bus isn't in [every Region](https://docs.aws.amazon.com/eventbridge/latest/userguide/feature-availability.html).
+- **EventBridge settings:** `with:` needs `region` and `account_id`. busker stops if your credentials belong to another account.
 - **EventBridge ordering to a queue:** an ordered subscription to `aws-sqs` needs a FIFO queue, which `busker check` enforces.
 - **Publishers in another AWS account:** their account must also allow the role to publish. busker prints the policy they need.
 - **Kinesis:** each shard allows [five reads a second](https://docs.aws.amazon.com/streams/latest/dev/kinesis-record-processor-additional-considerations.html), shared between its readers. `busker check` allows five subscriptions per source, or up to 20 with `enhanced_fan_out: true`.
