@@ -113,12 +113,18 @@ type BusModule interface {
 // Plan is called even when no destination uses it, so that it can remove what's left over.
 type Provisioner interface {
 	Plan(ctx context.Context, b Broker) (Plan, error)
-	Apply(ctx context.Context, p Plan) error
+	Apply(ctx context.Context, b Broker, p Plan) error
 }
 
 // Checker is optional. It reports problems busker can find without calling a cloud.
 type Checker interface {
 	Check(b Broker) []error
+}
+
+// Reporter is optional. After an apply, busker prints what it returns, such as an address
+// that publishers need.
+type Reporter interface {
+	Report(ctx context.Context, b Broker) (string, error)
 }
 
 type Publisher interface {

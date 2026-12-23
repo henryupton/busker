@@ -70,7 +70,7 @@ func CheckDataLoss(steps []Step) error {
 
 // Apply makes the changes. If it stops partway, the error is a *busker.ApplyError
 // covering every step.
-func Apply(ctx context.Context, steps []Step, allowDataLoss bool) error {
+func Apply(ctx context.Context, b busker.Broker, steps []Step, allowDataLoss bool) error {
 	if !allowDataLoss {
 		if err := CheckDataLoss(steps); err != nil {
 			return err
@@ -78,7 +78,7 @@ func Apply(ctx context.Context, steps []Step, allowDataLoss bool) error {
 	}
 	var done []busker.Change
 	for _, s := range order(steps) {
-		if err := s.Module.Apply(ctx, s.Plan); err != nil {
+		if err := s.Module.Apply(ctx, b, s.Plan); err != nil {
 			var partial *busker.ApplyError
 			if errors.As(err, &partial) {
 				done = append(done, partial.Done...)
@@ -88,6 +88,23 @@ func Apply(ctx context.Context, steps []Step, allowDataLoss bool) error {
 		done = append(done, s.Plan.Changes...)
 	}
 	return nil
+}
+
+// Report collects what each module has to say after an apply.
+func Report(ctx context.Context, b busker.Broker, steps []Step) (string, error) {
+	var out strings.Builder
+	for _, s := range steps {
+		if r, ok := s.Module.(busker.Reporter); ok {
+			text, err := r.Report(ctx, b)
+			if err != nil {
+				return "", fmt.Errorf("%s: %w", s.Driver, err)
+			}
+			if text != "" {
+				out.WriteString("\n" + strings.TrimRight(text, "\n") + "\n")
+			}
+		}
+	}
+	return out.String(), nil
 }
 
 // order splits each step in two. Destinations are created before the bus that points at

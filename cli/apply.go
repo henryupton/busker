@@ -21,7 +21,7 @@ func planCommand() *cobra.Command {
 		Short: "Show what apply would change",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := plan(cmd, args[0], false)
+			_, _, err := plan(cmd, args[0], false)
 			return err
 		},
 	}
@@ -42,7 +42,7 @@ func changing(cmd *cobra.Command, teardown bool) *cobra.Command {
 	cmd.Flags().BoolVar(&allowDataLoss, "allow-data-loss", false, "allow removing resources that hold events")
 	cmd.Args = cobra.ExactArgs(1)
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		steps, err := plan(cmd, args[0], teardown)
+		b, steps, err := plan(cmd, args[0], teardown)
 		if err != nil {
 			return err
 		}
@@ -60,7 +60,7 @@ func changing(cmd *cobra.Command, teardown bool) *cobra.Command {
 				return err
 			}
 		}
-		if err := engine.Apply(cmd.Context(), steps, allowDataLoss); err != nil {
+		if err := engine.Apply(cmd.Context(), b, steps, allowDataLoss); err != nil {
 			var partial *busker.ApplyError
 			if errors.As(err, &partial) && len(partial.Done) > 0 {
 				fmt.Fprintf(cmd.OutOrStdout(), "\nStopped partway. These were applied, and running it again carries on from here:\n%s", lines(partial.Done))
@@ -71,25 +71,32 @@ func changing(cmd *cobra.Command, teardown bool) *cobra.Command {
 		if len(changes) == 1 {
 			noun = "change"
 		}
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Applied %d %s.\n", len(changes), noun)
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Applied %d %s.\n", len(changes), noun); err != nil || teardown {
+			return err
+		}
+		report, err := engine.Report(cmd.Context(), b, steps)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprint(cmd.OutOrStdout(), report)
 		return err
 	}
 	return cmd
 }
 
 // plan checks the directory, works out the changes and prints them.
-func plan(cmd *cobra.Command, dir string, teardown bool) ([]engine.Step, error) {
+func plan(cmd *cobra.Command, dir string, teardown bool) (busker.Broker, []engine.Step, error) {
 	b, err := load(dir)
 	if err != nil {
-		return nil, err
+		return b, nil, err
 	}
 	b.Teardown = teardown
 	steps, err := engine.Plan(cmd.Context(), b)
 	if err != nil {
-		return nil, err
+		return b, nil, err
 	}
 	_, err = fmt.Fprint(cmd.OutOrStdout(), render(engine.Changes(steps)))
-	return steps, err
+	return b, steps, err
 }
 
 var errNoAnswer = errors.New("nobody answered, so nothing was applied. Pass --yes to skip the question")

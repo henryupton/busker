@@ -82,11 +82,11 @@ func TestApplyAndDestroy(t *testing.T) {
 		args                []string
 		out, err, log       string
 	}{
-		{"yes", "fake", "y\n", []string{"apply"}, "Applied 2 changes.\n", "", applied},
+		{"yes", "fake", "y\n", []string{"apply"}, "Applied 2 changes.\n\nThe bus is called prod.\n", "", applied},
 		{"no", "fake", "n\n", []string{"apply"}, "Apply these changes? [y/N] ", "nothing applied", ""},
 		{"just enter", "fake", "\n", []string{"apply"}, "Apply these changes? [y/N] ", "nothing applied", ""},
 		{"no input", "fake", "", []string{"apply"}, "Apply these changes? [y/N] ", "nobody answered, so nothing was applied. Pass --yes to skip the question", ""},
-		{"--yes", "fake", "", []string{"apply", "--yes"}, "Applied 2 changes.\n", "", applied},
+		{"--yes", "fake", "", []string{"apply", "--yes"}, "Applied 2 changes.\n\nThe bus is called prod.\n", "", applied},
 		{"nothing to do", "idle", "", []string{"apply"}, "No changes.\n", "", ""},
 		{"stopped partway", "broken", "", []string{"apply", "--yes"}, "\nStopped partway. These were applied, and running it again carries on from here:\n+ create   bus  busker-prod--bus\n", "create busker-prod--x--billing: access denied", ""},
 		{"destroy refuses before asking", "fake", "y\n", []string{"destroy"}, "\n1 to delete.\n", held, ""},

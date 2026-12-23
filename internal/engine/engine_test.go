@@ -54,7 +54,7 @@ func TestApply(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var log []string
-			err := Apply(context.Background(), steps(&log, tt.queue, tt.bus, ""), tt.allow)
+			err := Apply(context.Background(), busker.Broker{}, steps(&log, tt.queue, tt.bus, ""), tt.allow)
 			if (err == nil) != (tt.err == "") || (err != nil && err.Error() != tt.err) {
 				t.Errorf("got error %v, want %q", err, tt.err)
 			}
@@ -67,7 +67,7 @@ func TestApply(t *testing.T) {
 
 func TestApplyErrorCoversEveryStep(t *testing.T) {
 	var log []string
-	err := Apply(context.Background(), steps(&log,
+	err := Apply(context.Background(), busker.Broker{}, steps(&log,
 		[]busker.Change{change(busker.Create, "q", false)},
 		[]busker.Change{change(busker.Create, "b1", false), change(busker.Create, "b2", false)}, "b2"), false)
 	var partial *busker.ApplyError

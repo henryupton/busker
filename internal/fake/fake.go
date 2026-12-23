@@ -36,8 +36,12 @@ func (b Bus) Plan(_ context.Context, br busker.Broker) (busker.Plan, error) {
 	return busker.Plan{Changes: b.Changes}, nil
 }
 
-func (b Bus) Apply(_ context.Context, p busker.Plan) error {
+func (b Bus) Apply(_ context.Context, _ busker.Broker, p busker.Plan) error {
 	return record(b.Log, "bus", p, b.Fail)
+}
+
+func (b Bus) Report(_ context.Context, br busker.Broker) (string, error) {
+	return "The bus is called " + br.Bus.Name + ".", nil
 }
 
 func (b Bus) Publisher(context.Context, busker.Bus) (busker.Publisher, error) {
@@ -84,7 +88,7 @@ func (q Queue) Plan(context.Context, busker.Broker) (busker.Plan, error) {
 	return busker.Plan{Changes: q.Changes}, nil
 }
 
-func (q Queue) Apply(_ context.Context, p busker.Plan) error {
+func (q Queue) Apply(_ context.Context, _ busker.Broker, p busker.Plan) error {
 	return record(q.Log, "queue", p, "")
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/henryupton/busker"
 )
@@ -28,15 +29,20 @@ type Kind struct {
 }
 
 // Live lists everything a deployment owns. Put kinds in the order they're created,
-// because Diff deletes in the reverse order.
+// because Diff deletes in the reverse order. It calls every List at the same time.
 func Live(ctx context.Context, kinds []Kind, deployment string) ([]busker.Resource, error) {
+	found, errs := make([][]busker.Resource, len(kinds)), make([]error, len(kinds))
+	var wg sync.WaitGroup
+	for i, k := range kinds {
+		wg.Go(func() { found[i], errs[i] = k.Handler.List(ctx, deployment) })
+	}
+	wg.Wait()
 	var out []busker.Resource
-	for _, k := range kinds {
-		found, err := k.Handler.List(ctx, deployment)
-		if err != nil {
-			return nil, fmt.Errorf("list %s: %w", k.Name, err)
+	for i, k := range kinds {
+		if errs[i] != nil {
+			return nil, fmt.Errorf("list %s: %w", k.Name, errs[i])
 		}
-		for _, r := range found {
+		for _, r := range found[i] {
 			r.Kind = k.Name
 			out = append(out, r)
 		}
