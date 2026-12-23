@@ -1,0 +1,35 @@
+version: 2
+
+before:
+  hooks:
+    - go mod vendor -o .licences # copies each dependency's licence, along with its code
+
+builds:
+  - main: ./cmd/busker
+    binary: busker
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X github.com/henryupton/busker/cli.Version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - src: internal/topology/D3-LICENSE
+        dst: licences/d3
+        strip_parent: true
+      - src: .licences/**/{LICENSE,LICENCE,NOTICE}*
+        dst: licences
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude: ["^test", "^chore", "^docs"]
