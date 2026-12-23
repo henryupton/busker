@@ -2,6 +2,8 @@ package eventbridge
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/henryupton/busker"
@@ -33,6 +35,13 @@ func TestCheck(t *testing.T) {
 			`destination "ledger": the queue must be in the bus's own account and Region`},
 		{"queue in another Region", func(b *busker.Broker) { queue(b, "arn:aws:sqs:us-east-1:111111111111:ledger.fifo") },
 			`destination "ledger": the queue must be in the bus's own account and Region`},
+		{"too many event types", func(b *busker.Broker) {
+			for i := range 200 {
+				b.Routes[1].Types = append(b.Routes[1].Types, fmt.Sprintf("event_type_%03d", i))
+			}
+		}, `subscription "ledger-all": its event types need a filter of 6868 bytes, and EventBridge allows 4096. Use events: "*" or split it up`},
+		{"payload too big", func(b *busker.Broker) { b.Routes[0].Payload["note"] = strings.Repeat("x", 9000) },
+			`subscription "crm-invoice-paid": payload is 9097 characters once converted, and EventBridge allows 8192`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

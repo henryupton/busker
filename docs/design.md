@@ -127,7 +127,7 @@ The message body is the full JSON event on each bus. Routing fields are repeated
 | Kinesis | In the body only, which Lambda can filter on | Partition key |
 | MSK | Headers `ce_source` and `ce_type` | Record key |
 
-On EventBridge, AWS checks the metadata against the publisher's permissions, but not the body. Each subscriber therefore filters on both, and an event whose body names a different source isn't delivered.
+On EventBridge, AWS checks the metadata against the publisher's permissions, but not the body. It refuses a whole batch if any event in it fails the check. Each subscriber therefore filters on both, and an event whose body names a different source isn't delivered.
 
 ## What each bus guarantees
 
@@ -140,7 +140,7 @@ These hold on each bus, and the conformance suite tests them:
 - A slow or failing destination doesn't hold up other subscriptions.
 - A new or re-enabled subscription starts with events published from then on. It doesn't catch up on older ones.
 
-On EventBridge, the dead-letter record names the event and says why it failed. The event itself stays on the bus until retention ends. On the other buses the queue holds the event.
+On EventBridge, the dead-letter record gives the event's `source` and `id` and says why it failed. The event itself stays on the bus until retention ends. On the other buses the queue holds the event.
 
 Some features depend on the bus, so each is a named capability:
 
@@ -351,6 +351,9 @@ Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish 
 
 - **EventBridge:** the module uses the [Custom Event Bus](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-what-is.html) that AWS released in September 2026, which has ordering and retention built in. AWS now calls the older rules-and-targets bus "Classic", and busker doesn't support it. The new bus isn't in [every Region](https://docs.aws.amazon.com/eventbridge/latest/userguide/feature-availability.html).
 - **EventBridge settings:** `with:` needs `region` and `account_id`. busker stops if your credentials belong to another account.
+- **EventBridge bus quota:** an account can have [five buses per Region](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html) until you ask AWS for more, and each deployment uses one.
+- **EventBridge sizes:** a subscription's filter can be 4,096 bytes and its converted `payload` 8,192 characters. `busker check` enforces both.
+- **EventBridge changes:** AWS can't change a subscriber's destination or ordering in place. busker creates the new subscriber before deleting the old one, so events around the change can arrive twice but none are missed.
 - **EventBridge ordering to a queue:** an ordered subscription to `aws-sqs` needs a FIFO queue, which `busker check` enforces.
 - **Publishers in another AWS account:** their account must also allow the role to publish. busker prints the policy they need.
 - **Kinesis:** each shard allows [five reads a second](https://docs.aws.amazon.com/streams/latest/dev/kinesis-record-processor-additional-considerations.html), shared between its readers. `busker check` allows five subscriptions per source, or up to 20 with `enhanced_fan_out: true`.

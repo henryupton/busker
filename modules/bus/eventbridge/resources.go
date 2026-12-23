@@ -1,7 +1,10 @@
 package eventbridge
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -75,11 +78,18 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 				spec["transform"] = expr
 			}
 			subscribers = append(subscribers, busker.Resource{
-				Kind: "subscriber", Name: busker.Name(dep, 64, r.Name, src), Spec: spec, Fixed: []string{"bus", "ordered", "port", "target"},
+				Kind: "subscriber", Name: busker.Name(dep, 256, r.Name, src, fixedHash(r.Ordered, target)), Spec: spec,
 			})
 		}
 	}
 	return slices.Concat(out, queues, endpoints, roles, subscribers), nil
+}
+
+// fixedHash covers what AWS can't change on a subscriber. Changing one makes a new name, so
+// the new subscriber is created before the old one is deleted and no event is missed.
+func fixedHash(ordered bool, target string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%t %s", ordered, target))
+	return hex.EncodeToString(sum[:4])
 }
 
 // publishers groups enabled sources by role. Roles in the bus's own account get an IAM

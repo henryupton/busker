@@ -100,7 +100,7 @@
   },
   {
     "kind": "subscriber",
-    "name": "busker-prod--crm-invoice-paid--billing",
+    "name": "busker-prod--crm-invoice-paid--billing--be9dcf60",
     "spec": {
       "attempts": 5,
       "bus": "busker-prod--bus",
@@ -115,17 +115,11 @@
       "types": [
         "invoice_paid"
       ]
-    },
-    "fixed": [
-      "bus",
-      "ordered",
-      "port",
-      "target"
-    ]
+    }
   },
   {
     "kind": "subscriber",
-    "name": "busker-prod--ledger-all--billing",
+    "name": "busker-prod--ledger-all--billing--abe02560",
     "spec": {
       "attempts": 5,
       "bus": "busker-prod--bus",
@@ -138,17 +132,11 @@
       "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
       "transform": "",
       "types": null
-    },
-    "fixed": [
-      "bus",
-      "ordered",
-      "port",
-      "target"
-    ]
+    }
   },
   {
     "kind": "subscriber",
-    "name": "busker-prod--ledger-all--orders",
+    "name": "busker-prod--ledger-all--orders--abe02560",
     "spec": {
       "attempts": 5,
       "bus": "busker-prod--bus",
@@ -161,12 +149,6 @@
       "target": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
       "transform": "",
       "types": null
-    },
-    "fixed": [
-      "bus",
-      "ordered",
-      "port",
-      "target"
-    ]
+    }
   }
 ]

@@ -65,6 +65,32 @@ func TestResources(t *testing.T) {
 	}
 }
 
+// The new subscriber has to exist before the old one goes, or events between the two are
+// missed. A new name makes the plan a create and then a delete.
+func TestChangingWhatAWSCannotUpdateRenamesTheSubscriber(t *testing.T) {
+	last := func(change func(r *busker.Route)) string {
+		b := example()
+		change(&b.Routes[1])
+		got, err := resources(b, "111111111111")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got[len(got)-1].Name
+	}
+	before := last(func(*busker.Route) {})
+	if got := last(func(r *busker.Route) { r.Attempts, r.Types = 3, []string{"invoice_paid"} }); got != before {
+		t.Errorf("attempts and types can be updated, but the name changed to %s", got)
+	}
+	for name, change := range map[string]func(r *busker.Route){
+		"ordering":    func(r *busker.Route) { r.Ordered = false },
+		"destination": func(r *busker.Route) { r.Destination = example().Destinations[0] },
+	} {
+		if last(change) == before {
+			t.Errorf("changing the %s kept the name %s", name, before)
+		}
+	}
+}
+
 func TestTeardownWantsNothing(t *testing.T) {
 	b := example()
 	b.Teardown = true

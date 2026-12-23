@@ -8,10 +8,14 @@ import (
 	"github.com/henryupton/busker"
 )
 
+// AWS's fixed limits: https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-quota.html
 const (
 	maxRetentionDays = 365
-	secretStore      = "aws-secretsmanager:"
+	maxFilterBytes   = 4096
+	maxExpression    = 8192
 )
+
+const secretStore = "aws-secretsmanager:"
 
 // Check reports what EventBridge can't do, before anything calls AWS.
 func (Bus) Check(b busker.Broker) []error {
@@ -29,6 +33,9 @@ func (Bus) Check(b busker.Broker) []error {
 		}
 	}
 	for _, r := range b.Routes {
+		if err := checkSize(r); err != nil {
+			errs = append(errs, fmt.Errorf("subscription %q: %w", r.Name, err))
+		}
 		if r.Destination.Endpoint.Port != "aws-sqs" {
 			continue
 		}
@@ -41,6 +48,26 @@ func (Bus) Check(b busker.Broker) []error {
 		}
 	}
 	return errs
+}
+
+func checkSize(r busker.Route) error {
+	for _, source := range r.Sources {
+		metadata, data, err := filters(source, r.Types)
+		if err != nil {
+			return err
+		}
+		if n := len(metadata) + len(data); n > maxFilterBytes {
+			return fmt.Errorf("its event types need a filter of %d bytes, and EventBridge allows %d. Use events: \"*\" or split it up", n, maxFilterBytes)
+		}
+	}
+	expr, err := expression(r.Payload)
+	if err != nil {
+		return err
+	}
+	if n := len(expr); n > maxExpression {
+		return fmt.Errorf("payload is %d characters once converted, and EventBridge allows %d", n, maxExpression)
+	}
+	return nil
 }
 
 func checkEndpoint(e busker.Endpoint, c Config) error {

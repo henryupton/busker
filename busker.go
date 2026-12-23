@@ -67,7 +67,7 @@ type Endpoint struct {
 	Port         string `json:"port"`
 	Address      string `json:"address"`
 	AuthHeader   string `json:"auth_header,omitempty"`
-	Secret       string `json:"secret,omitempty"` // a reference, such as aws-secretsmanager:crm/api-key
+	Secret       string `json:"secret,omitempty"` // a reference, <store>:<name>
 	MaxPerSecond int    `json:"max_per_second,omitempty"`
 }
 
