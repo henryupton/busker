@@ -4,6 +4,8 @@ package busker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"time"
 )
 
 // Broker is one deployment: the YAML, resolved and ready for a bus module.
@@ -13,6 +15,13 @@ type Broker struct {
 	Destinations []Destination `json:"destinations"`
 	Routes       []Route       `json:"routes"`
 	Teardown     bool          `json:"teardown,omitempty"` // want nothing, remove what exists
+	Worker       Worker        `json:"worker,omitzero"`
+}
+
+// Worker is the busker that delivers events, for a bus that's a Consumer.
+type Worker struct {
+	Version string `json:"version"` // different for each build
+	Path    string `json:"path"`    // a Linux binary. Only set for an apply
 }
 
 type Bus struct {
@@ -53,6 +62,21 @@ type Route struct {
 	Attempts    int               `json:"attempts"`
 	Payload     map[string]any    `json:"payload,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
+}
+
+// AttemptTimeout is how long a destination has to answer.
+const AttemptTimeout = 10 * time.Second
+
+// RetryWait is how long to leave after a failed attempt, counting from 1.
+func RetryWait(attempt int) time.Duration { return min(time.Second<<min(attempt-1, 5), 20*time.Second) }
+
+// LongestDelivery is how long an event can take to use up its attempts.
+func (r Route) LongestDelivery() time.Duration {
+	total := time.Duration(r.Attempts) * AttemptTimeout
+	for i := 1; i < r.Attempts; i++ {
+		total += RetryWait(i)
+	}
+	return total
 }
 
 // Principal is an identity allowed to publish. Kind says which cloud understands ID.
@@ -117,6 +141,39 @@ type Reporter interface {
 
 type Publisher interface {
 	Publish(ctx context.Context, events ...Event) error
+}
+
+// Consumer is for buses that can't deliver events themselves. Wherever the bus module runs
+// it, busker worker calls Consume, which reads events and passes each one to deliver until
+// ctx is done. b has only what a worker needs: the bus, and the routes that are turned on.
+type Consumer interface {
+	Consume(ctx context.Context, b Broker, deliver DeliverFunc) error
+}
+
+// DeliverFunc maps one event, in JSON, and sends it to a route's destination. An error means
+// it used up the route's attempts, so the event should be dead-lettered. The exception is
+// when ctx is done, which leaves the event undelivered.
+type DeliverFunc func(ctx context.Context, route string, event []byte) error
+
+// Sender delivers to one kind of port, for a bus that's a Consumer. Anything but a clear
+// success is an error, and its text ends up in the dead-letter queue.
+type Sender interface {
+	Send(ctx context.Context, to Endpoint, secret string, m Message) error
+}
+
+// ErrRefusedSecret is in the error if the destination didn't accept the secret. busker then
+// reads the secret again, in case it's been changed.
+var ErrRefusedSecret = errors.New("the destination refused the secret")
+
+type Message struct {
+	ID    string // the same each time an event is sent, and unique to it
+	Group string // only if the route is ordered: messages in one group stay in order
+	Body  []byte
+}
+
+// SecretStore reads secrets for a bus that's a Consumer.
+type SecretStore interface {
+	Secret(ctx context.Context, name string) (string, error)
 }
 
 // Resource is one thing in a cloud, described as plain data.

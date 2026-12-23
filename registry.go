@@ -15,6 +15,8 @@ var (
 	buses        = registry[BusModule]{kind: "bus", modules: map[string]BusModule{}}
 	sources      = registry[SourceModule]{kind: "source", modules: map[string]SourceModule{}}
 	destinations = registry[DestinationModule]{kind: "destination", modules: map[string]DestinationModule{}}
+	senders      = registry[Sender]{kind: "sender", modules: map[string]Sender{}}
+	secretStores = registry[SecretStore]{kind: "secret store", modules: map[string]SecretStore{}}
 )
 
 // RegisterBus makes a bus module available as driver. Call it from init.
@@ -26,11 +28,24 @@ func RegisterSource(driver string, m SourceModule) { sources.add(driver, m) }
 // RegisterDestination makes a destination module available as driver. Call it from init.
 func RegisterDestination(driver string, m DestinationModule) { destinations.add(driver, m) }
 
+// RegisterSender lets every bus that's a Consumer deliver to port. Call it from init.
+func RegisterSender(port string, s Sender) { senders.add(port, s) }
+
+// RegisterSecretStore makes references starting with name and a colon work on every bus
+// that's a Consumer. Call it from init.
+func RegisterSecretStore(name string, s SecretStore) { secretStores.add(name, s) }
+
 func LookupBus(driver string) (BusModule, bool)       { return buses.get(driver) }
 func LookupSource(driver string) (SourceModule, bool) { return sources.get(driver) }
 func LookupDestination(driver string) (DestinationModule, bool) {
 	return destinations.get(driver)
 }
+
+func LookupSender(port string) (Sender, bool)           { return senders.get(port) }
+func LookupSecretStore(name string) (SecretStore, bool) { return secretStores.get(name) }
+
+// SenderPorts lists the ports that have a Sender, in alphabetical order.
+func SenderPorts() []string { return senders.drivers() }
 
 // Drivers lists the registered drivers of each kind in alphabetical order.
 func Drivers() (busDrivers, sourceDrivers, destinationDrivers []string) {
@@ -44,7 +59,7 @@ type registry[T any] struct {
 
 func (r registry[T]) add(driver string, m T) {
 	if _, ok := r.modules[driver]; ok {
-		panic(fmt.Sprintf("busker: %s driver %q registered twice", r.kind, driver))
+		panic(fmt.Sprintf("busker: %s %q registered twice", r.kind, driver))
 	}
 	r.modules[driver] = m
 }

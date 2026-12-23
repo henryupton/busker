@@ -58,7 +58,7 @@ func TestRegister(t *testing.T) {
 		t.Errorf("got %v", sources)
 	}
 	defer func() {
-		if r := recover(); r != `busker: source driver "fake" registered twice` {
+		if r := recover(); r != `busker: source "fake" registered twice` {
 			t.Errorf("got %v", r)
 		}
 	}()
