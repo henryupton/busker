@@ -20,6 +20,9 @@ func TestRender(t *testing.T) {
 		{Action: busker.Update, Fields: []string{"transform", "types"},
 			Desired: thing("subscriber", "busker-prod--x--billing", map[string]any{"transform": "{% a %}", "types": []string{"paid"}}),
 			Live:    thing("subscriber", "busker-prod--x--billing", map[string]any{"transform": ""})},
+		{Action: busker.Update, Fields: []string{"routes"},
+			Desired: thing("function", "busker-prod--worker", map[string]any{"routes": map[string]any{"crm": map[string]any{"attempts": 5.0, "to": "x"}, "new": map[string]any{"to": "y"}}}),
+			Live:    thing("function", "busker-prod--worker", map[string]any{"routes": map[string]any{"crm": map[string]any{"attempts": 3.0, "to": "x"}, "old": map[string]any{"to": "z"}}})},
 		{Action: busker.Replace, Fields: []string{"target"},
 			Desired: thing("subscriber", "busker-prod--ledger-all--orders", map[string]any{"target": "b"}),
 			Live:    thing("subscriber", "busker-prod--ledger-all--orders", map[string]any{"target": "a"})},
@@ -30,10 +33,14 @@ func TestRender(t *testing.T) {
 ~ update   subscriber  busker-prod--x--billing
              transform: none -> {% a %}
              types: none -> ["paid"]
+~ update   function    busker-prod--worker
+             routes.crm.attempts: 3 -> 5
+             routes.new: none -> {"to":"y"}
+             routes.old: {"to":"z"} -> none
 ! replace  subscriber  busker-prod--ledger-all--orders         target: a -> b
 - delete   queue       busker-prod--old--dead                  holds events
 
-1 to create, 2 to update, 1 to replace, 1 to delete.
+1 to create, 3 to update, 1 to replace, 1 to delete.
 `
 	if got := render(changes); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)

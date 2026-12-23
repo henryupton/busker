@@ -3,6 +3,8 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/henryupton/busker"
@@ -40,7 +42,7 @@ func lines(changes []busker.Change) string {
 		r := c.Resource()
 		var beside, below []string
 		for _, f := range c.Fields {
-			below = append(below, fmt.Sprintf("%s: %s -> %s", f, show(c.Live.Spec[f]), show(c.Desired.Spec[f])))
+			below = append(below, differences(f, c.Live.Spec[f], c.Desired.Spec[f])...)
 		}
 		if len(below) == 1 {
 			beside, below = below, nil
@@ -55,6 +57,25 @@ func lines(changes []busker.Change) string {
 		}
 	}
 	return out.String()
+}
+
+// differences looks inside maps, so that one changed entry doesn't show the whole of both.
+func differences(name string, live, desired any) []string {
+	was, wasMap := live.(map[string]any)
+	want, wantMap := desired.(map[string]any)
+	if !wasMap || !wantMap {
+		if show(live) == show(desired) {
+			return nil
+		}
+		return []string{fmt.Sprintf("%s: %s -> %s", name, show(live), show(desired))}
+	}
+	keys := maps.Clone(was)
+	maps.Copy(keys, want)
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		out = append(out, differences(name+"."+k, was[k], want[k])...)
+	}
+	return out
 }
 
 func show(v any) string {
