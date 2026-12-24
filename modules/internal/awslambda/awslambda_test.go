@@ -28,6 +28,7 @@ func TestServe(t *testing.T) {
 			return
 		}
 		w.Header().Set("Lambda-Runtime-Aws-Request-Id", batches[0])
+		w.Header().Set("Lambda-Runtime-Invoked-Function-Arn", "arn:aws:lambda:ap-southeast-2:111111111111:function:worker:crm")
 		w.Header().Set("Lambda-Runtime-Deadline-Ms", fmt.Sprint(time.Now().Add(time.Minute).UnixMilli()))
 		io.WriteString(w, batches[0])
 		batches = batches[1:]
@@ -41,7 +42,10 @@ func TestServe(t *testing.T) {
 	defer server.Close()
 	t.Setenv("AWS_LAMBDA_RUNTIME_API", strings.TrimPrefix(server.URL, "http://"))
 
-	err := Serve(ctx, func(ctx context.Context, batch []byte) (any, error) {
+	err := Serve(ctx, func(ctx context.Context, alias string, batch []byte) (any, error) {
+		if alias != "crm" {
+			t.Errorf("got alias %q", alias)
+		}
 		if end, _ := ctx.Deadline(); time.Until(end) > 56*time.Second || time.Until(end) < 50*time.Second {
 			t.Errorf("%v left, want a little under a minute", time.Until(end))
 		}
@@ -78,10 +82,9 @@ func TestEach(t *testing.T) {
 		name   string
 		groups string // one letter for each item's group
 		fail   []int
-		want   int
+		first  int   // of those left, or -1
 		never  []int // items that mustn't be started
 	}{
-		{"nothing", "", nil, -1, nil},
 		{"all done", "abcabc", nil, -1, nil},
 		{"one group stops at its failure", "aaaa", []int{1}, 1, []int{2, 3}},
 		{"the first failure wins", "abab", []int{1, 2}, 1, []int{3}},
@@ -109,8 +112,8 @@ func TestEach(t *testing.T) {
 				}
 				return nil
 			})
-			if got != tt.want {
-				t.Errorf("got %d, want %d", got, tt.want)
+			if tt.first < 0 && len(got) > 0 || tt.first >= 0 && (len(got) == 0 || got[0] != tt.first) {
+				t.Errorf("left %v, want the first to be %d", got, tt.first)
 			}
 			for _, i := range tt.never {
 				if slices.Contains(done, i) {
@@ -118,8 +121,8 @@ func TestEach(t *testing.T) {
 				}
 			}
 			for i := range groups {
-				if tt.want < 0 && !slices.Contains(done, i) {
-					t.Errorf("missed %d", i)
+				if finished := slices.Contains(done, i) && !slices.Contains(tt.fail, i); finished == slices.Contains(got, i) {
+					t.Errorf("item %d finished: %v, and %v were left", i, finished, got)
 				}
 			}
 		})
@@ -129,8 +132,11 @@ func TestEach(t *testing.T) {
 func TestEachNeedsTime(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if got := Each(ctx, []string{"a", "b"}, 2*time.Minute, func(context.Context, int) error { t.Error("started anyway"); return nil }); got != 0 {
-		t.Errorf("got %d", got)
+	if got := Each(ctx, []string{"a", "b"}, 2*time.Minute, func(context.Context, int) error { t.Error("started anyway"); return nil }); !slices.Equal(got, []int{0, 1}) {
+		t.Errorf("left %v", got)
+	}
+	if got := Each(context.Background(), nil, 0, nil); got != nil {
+		t.Errorf("an empty batch left %v", got)
 	}
 }
 

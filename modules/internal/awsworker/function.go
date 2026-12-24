@@ -1,4 +1,4 @@
-package kinesis
+package awsworker
 
 import (
 	"archive/zip"
@@ -29,7 +29,7 @@ import (
 
 // functionHandler manages the function that runs busker worker. Its zip file has busker in
 // it, and the settings that say what to deliver.
-type functionHandler struct{ *session }
+type functionHandler struct{ *Worker }
 
 const (
 	functionTimeout = 900 // seconds, the longest Lambda allows
@@ -40,8 +40,8 @@ const (
 )
 
 func (h functionHandler) List(ctx context.Context, deployment string) ([]busker.Resource, error) {
-	name := functionName(deployment)
-	out, err := h.lambda.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &name})
+	name := FunctionName(deployment)
+	out, err := h.Lambda.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &name})
 	if err != nil {
 		return nil, awskit.Gone(err)
 	}
@@ -75,7 +75,7 @@ func (h functionHandler) drift(c *types.FunctionConfiguration, code string) stri
 	return kit.Drift(map[string]bool{
 		"code":    aws.ToString(c.CodeSha256) == code,
 		"runtime": c.Runtime == types.RuntimeProvidedal2023,
-		"role":    aws.ToString(c.Role) == h.IAMARN("role", functionName(h.Deployment)),
+		"role":    aws.ToString(c.Role) == h.IAMARN("role", FunctionName(h.Deployment)),
 		"timeout": aws.ToInt32(c.Timeout) == functionTimeout,
 		"memory":  aws.ToInt32(c.MemorySize) == functionMemory,
 	})
@@ -185,20 +185,20 @@ func pack(busker []byte, settings busker.Broker) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// build returns the zip file, its hash as Lambda reports it, and what it runs on.
-func (h functionHandler) build(spec functionSpec) (code []byte, sum string, arch types.Architecture, err error) {
-	if h.worker.Path == "" {
+// zip returns the zip file, its hash as Lambda reports it, and what it runs on.
+func (h functionHandler) zip(spec functionSpec) (code []byte, sum string, arch types.Architecture, err error) {
+	if h.build.Path == "" {
 		return nil, "", "", errors.New("there's no worker to upload")
 	}
-	goarch, err := worker.Check(h.worker.Path)
+	goarch, err := worker.Check(h.build.Path)
 	if err != nil {
 		return nil, "", "", err
 	}
-	binary, err := os.ReadFile(h.worker.Path)
+	binary, err := os.ReadFile(h.build.Path)
 	if err != nil {
 		return nil, "", "", err
 	}
-	settings := busker.Broker{Bus: busker.Bus{Name: h.Deployment, Driver: "kinesis", With: spec.With}}
+	settings := busker.Broker{Bus: busker.Bus{Name: h.Deployment, Driver: h.driver, With: spec.With}}
 	for _, name := range slices.Sorted(maps.Keys(spec.Routes)) {
 		settings.Routes = append(settings.Routes, spec.Routes[name])
 	}
@@ -224,7 +224,7 @@ func (h functionHandler) Create(ctx context.Context, desired busker.Resource) er
 	if err != nil {
 		return err
 	}
-	code, sum, arch, err := h.build(spec)
+	code, sum, arch, err := h.zip(spec)
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func (h functionHandler) Create(ctx context.Context, desired busker.Resource) er
 	if err := kit.Retry(ctx, time.Minute, func(err error) bool {
 		return awskit.IsCode(err, "InvalidParameterValueException") && strings.Contains(err.Error(), "role")
 	}, func() error {
-		_, err := h.lambda.CreateFunction(ctx, &lambda.CreateFunctionInput{
+		_, err := h.Lambda.CreateFunction(ctx, &lambda.CreateFunctionInput{
 			FunctionName: &desired.Name, Description: aws.String("Delivers events for busker"), Role: aws.String(h.IAMARN("role", desired.Name)),
 			Runtime: types.RuntimeProvidedal2023, Handler: aws.String("bootstrap"), Architectures: []types.Architecture{arch},
 			Timeout: aws.Int32(functionTimeout), MemorySize: aws.Int32(functionMemory), Code: &types.FunctionCode{ZipFile: code}, Tags: h.tags(spec, sum),
@@ -259,7 +259,7 @@ func (h functionHandler) Update(ctx context.Context, live, desired busker.Resour
 		return err
 	}
 	if was.Drift != "" && was.Drift != "code" {
-		if _, err := h.lambda.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{
+		if _, err := h.Lambda.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{
 			FunctionName: &desired.Name, Role: aws.String(h.IAMARN("role", desired.Name)), Runtime: types.RuntimeProvidedal2023, Handler: aws.String("bootstrap"),
 			Timeout: aws.Int32(functionTimeout), MemorySize: aws.Int32(functionMemory),
 		}); err != nil {
@@ -269,23 +269,23 @@ func (h functionHandler) Update(ctx context.Context, live, desired busker.Resour
 			return err
 		}
 	}
-	code, sum, arch, err := h.build(spec)
+	code, sum, arch, err := h.zip(spec)
 	if err != nil {
 		return err
 	}
-	if _, err := h.lambda.UpdateFunctionCode(ctx, &lambda.UpdateFunctionCodeInput{FunctionName: &desired.Name, ZipFile: code, Architectures: []types.Architecture{arch}}); err != nil {
+	if _, err := h.Lambda.UpdateFunctionCode(ctx, &lambda.UpdateFunctionCodeInput{FunctionName: &desired.Name, ZipFile: code, Architectures: []types.Architecture{arch}}); err != nil {
 		return err
 	}
 	if err := h.settled(ctx, desired.Name); err != nil {
 		return err
 	}
 	// Tags come last. If this stops before then, the next plan sees the code has changed.
-	arn := h.functionARN()
-	if _, err := h.lambda.TagResource(ctx, &lambda.TagResourceInput{Resource: &arn, Tags: h.tags(spec, sum)}); err != nil {
+	arn := h.ARN("lambda", "function:"+desired.Name)
+	if _, err := h.Lambda.TagResource(ctx, &lambda.TagResourceInput{Resource: &arn, Tags: h.tags(spec, sum)}); err != nil {
 		return err
 	}
 	if _, remove := awskit.ChangedTags(was.Labels, spec.Labels); len(remove) > 0 {
-		_, err := h.lambda.UntagResource(ctx, &lambda.UntagResourceInput{Resource: &arn, TagKeys: remove})
+		_, err := h.Lambda.UntagResource(ctx, &lambda.UntagResourceInput{Resource: &arn, TagKeys: remove})
 		return err
 	}
 	return nil
@@ -293,7 +293,7 @@ func (h functionHandler) Update(ctx context.Context, live, desired busker.Resour
 
 func (h functionHandler) settled(ctx context.Context, name string) error {
 	return kit.Until(ctx, 3*time.Minute, func() (bool, error) {
-		c, err := h.lambda.GetFunctionConfiguration(ctx, &lambda.GetFunctionConfigurationInput{FunctionName: &name})
+		c, err := h.Lambda.GetFunctionConfiguration(ctx, &lambda.GetFunctionConfigurationInput{FunctionName: &name})
 		if err != nil {
 			return false, err
 		}
@@ -305,6 +305,6 @@ func (h functionHandler) settled(ctx context.Context, name string) error {
 }
 
 func (h functionHandler) Delete(ctx context.Context, live busker.Resource) error {
-	_, err := h.lambda.DeleteFunction(ctx, &lambda.DeleteFunctionInput{FunctionName: &live.Name})
+	_, err := h.Lambda.DeleteFunction(ctx, &lambda.DeleteFunctionInput{FunctionName: &live.Name})
 	return awskit.Gone(err)
 }

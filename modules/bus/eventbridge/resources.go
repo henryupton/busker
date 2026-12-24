@@ -36,7 +36,7 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 	var queues, connections, endpoints, roles, subscribers []busker.Resource
 	seen := map[string]bool{}
 	for _, r := range b.Routes {
-		dlq := busker.Name(dep, 75, r.Name, "dead")
+		dlq := awskit.DeadLetterName(dep, r.Name)
 		if r.Ordered {
 			dlq += ".fifo"
 		}

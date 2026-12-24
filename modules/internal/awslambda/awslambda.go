@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -19,11 +20,14 @@ import (
 // spare is kept back from each run's time limit, to answer before Lambda stops the worker.
 const spare = 5 * time.Second
 
+// Handler deals with one batch. alias is the function alias that was called, or "".
+type Handler func(ctx context.Context, alias string, batch []byte) (any, error)
+
 // Serve calls handle with each batch Lambda has, until ctx is done. If handle returns an
 // error, Lambda sends the whole batch again.
 //
 // https://docs.aws.amazon.com/lambda/latest/dg/runtimes-api.html
-func Serve(ctx context.Context, handle func(ctx context.Context, batch []byte) (any, error)) error {
+func Serve(ctx context.Context, handle Handler) error {
 	host := os.Getenv("AWS_LAMBDA_RUNTIME_API")
 	if host == "" {
 		return errors.New("on this bus, busker worker only runs in AWS Lambda")
@@ -37,7 +41,7 @@ func Serve(ctx context.Context, handle func(ctx context.Context, batch []byte) (
 	return ctx.Err()
 }
 
-func next(ctx context.Context, base string, handle func(context.Context, []byte) (any, error)) error {
+func next(ctx context.Context, base string, handle Handler) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"next", nil)
 	if err != nil {
 		return err
@@ -62,7 +66,7 @@ func next(ctx context.Context, base string, handle func(context.Context, []byte)
 	defer cancel()
 
 	path, answer := "/response", any(nil)
-	if answer, err = safely(run, batch, handle); err != nil {
+	if answer, err = safely(run, aliasIn(resp.Header.Get("Lambda-Runtime-Invoked-Function-Arn")), batch, handle); err != nil {
 		slog.Error("batch failed, so Lambda will send it again", "error", err.Error())
 		path, answer = "/error", map[string]string{"errorMessage": err.Error(), "errorType": "busker"}
 	}
@@ -81,23 +85,30 @@ func next(ctx context.Context, base string, handle func(context.Context, []byte)
 	return nil
 }
 
-func safely(ctx context.Context, batch []byte, handle func(context.Context, []byte) (any, error)) (answer any, err error) {
+// aliasIn reads the end of arn:aws:lambda:<region>:<account>:function:<name>:<alias>.
+func aliasIn(functionARN string) string {
+	if parts := strings.Split(functionARN, ":"); len(parts) == 8 {
+		return parts[7]
+	}
+	return ""
+}
+
+func safely(ctx context.Context, alias string, batch []byte, handle Handler) (answer any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = fmt.Errorf("busker crashed: %v", p)
 		}
 	}()
-	return handle(ctx, batch)
+	return handle(ctx, alias, batch)
 }
 
 const atOnce = 10
 
-// Each calls do for every item in a batch, and returns the position of the first one that
-// wasn't done, or -1. Items in the same group go one at a time and in order, and up to ten
-// groups go at once. An item isn't started unless ctx has at least need left.
-//
-// Lambda sends everything from the returned position again, so nothing past it is started.
-func Each(ctx context.Context, groups []string, need time.Duration, do func(ctx context.Context, i int) error) int {
+// Each calls do for every item in a batch, and returns the positions of those that weren't
+// done. Items in the same group go one at a time and in order, and up to ten groups go at
+// once. An item isn't started unless ctx has at least need left, or if one before it in the
+// batch wasn't done.
+func Each(ctx context.Context, groups []string, need time.Duration, do func(ctx context.Context, i int) error) []int {
 	var order []string
 	items := map[string][]int{}
 	for i, g := range groups {
@@ -107,12 +118,7 @@ func Each(ctx context.Context, groups []string, need time.Duration, do func(ctx 
 		items[g] = append(items[g], i)
 	}
 	var mu sync.Mutex
-	first := len(groups)
-	stop := func(i int) {
-		mu.Lock()
-		defer mu.Unlock()
-		first = min(first, i)
-	}
+	done, first := make([]bool, len(groups)), len(groups)
 	past := func(i int) bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -128,16 +134,25 @@ func Each(ctx context.Context, groups []string, need time.Duration, do func(ctx 
 				if past(i) {
 					return
 				}
-				if end, ok := ctx.Deadline(); ok && time.Until(end) < need || do(ctx, i) != nil {
-					stop(i)
+				end, limited := ctx.Deadline()
+				ok := (!limited || time.Until(end) >= need) && do(ctx, i) == nil
+				mu.Lock()
+				if done[i] = ok; !ok {
+					first = min(first, i)
+				}
+				mu.Unlock()
+				if !ok {
 					return
 				}
 			}
 		})
 	}
 	wg.Wait()
-	if first == len(groups) {
-		return -1
+	var left []int
+	for i, ok := range done {
+		if !ok {
+			left = append(left, i)
+		}
 	}
-	return first
+	return left
 }

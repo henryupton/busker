@@ -2,10 +2,8 @@ package kinesis
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/awsworker"
 	"github.com/henryupton/busker/modules/internal/kit"
 )
 
@@ -46,24 +45,13 @@ func (h mappingHandler) List(ctx context.Context, _ string) ([]busker.Resource, 
 	return out, nil
 }
 
-// all lists the worker's mappings to busker's own streams. The function is busker's, so
-// they are too, and there's no need to read each one's tags.
+// all lists the worker's mappings to busker's own streams.
 func (h mappingHandler) all(ctx context.Context) ([]types.EventSourceMappingConfiguration, error) {
-	var out []types.EventSourceMappingConfiguration
-	pages := lambda.NewListEventSourceMappingsPaginator(h.lambda, &lambda.ListEventSourceMappingsInput{FunctionName: aws.String(functionName(h.Deployment))})
-	for pages.HasMorePages() {
-		page, err := pages.NextPage(ctx)
-		if err != nil {
-			return nil, awskit.Gone(err)
-		}
-		for _, m := range page.EventSourceMappings {
-			stream, consumer := namesIn(aws.ToString(m.EventSourceArn))
-			if strings.HasPrefix(stream, busker.Prefix(h.Deployment)) && consumer != "" && aws.ToString(m.State) != "Deleting" {
-				out = append(out, m)
-			}
-		}
-	}
-	return out, nil
+	found, err := h.worker.Mappings(ctx)
+	return slices.DeleteFunc(found, func(m types.EventSourceMappingConfiguration) bool {
+		stream, consumer := namesIn(aws.ToString(m.EventSourceArn))
+		return !strings.HasPrefix(stream, busker.Prefix(h.Deployment)) || consumer == ""
+	}), err
 }
 
 // namesIn reads a consumer's ARN, which looks like
@@ -82,32 +70,17 @@ func namesIn(consumerARN string) (stream, consumer string) {
 func (h mappingHandler) describe(m types.EventSourceMappingConfiguration, consumerExists bool) busker.Resource {
 	stream, consumer := namesIn(*m.EventSourceArn)
 	spec := mappingSpec{Stream: stream, Consumer: consumer}
-	pattern := ""
-	if m.FilterCriteria != nil && len(m.FilterCriteria.Filters) == 1 {
-		pattern = aws.ToString(m.FilterCriteria.Filters[0].Pattern)
-		var f struct {
-			Data struct{ Source, Type []string }
-		}
-		if json.Unmarshal([]byte(pattern), &f) == nil && len(f.Data.Source) == 1 {
-			spec.Source, spec.Types = f.Data.Source[0], f.Data.Type
-		}
-	}
+	var filtered bool
+	spec.Source, spec.Types, filtered = filter.Read(m.FilterCriteria)
 	spec.Drift = kit.Drift(map[string]bool{
 		"consumer": consumerExists,
 		"state":    !slices.Contains([]string{"Disabled", "Disabling"}, aws.ToString(m.State)),
-		"filter":   awskit.SameJSON(pattern, filter(spec.Source, spec.Types)),
+		"filter":   filtered,
 		"batching": aws.ToInt32(m.BatchSize) == batchSize && aws.ToInt32(m.MaximumBatchingWindowInSeconds) == 0 && aws.ToInt32(m.ParallelizationFactor) == 1,
 		"retries":  aws.ToInt32(m.MaximumRetryAttempts) == -1 && aws.ToInt32(m.MaximumRecordAgeInSeconds) == -1,
-		"response": slices.Equal(m.FunctionResponseTypes, responseTypes),
+		"response": slices.Equal(m.FunctionResponseTypes, awsworker.ResponseTypes),
 	})
 	return kit.Resource("mapping", pairName(h.Deployment, consumer, stream), spec)
-}
-
-// responseTypes lets the worker say which event to carry on from.
-var responseTypes = []types.FunctionResponseType{types.FunctionResponseTypeReportBatchItemFailures}
-
-func criteria(spec mappingSpec) *types.FilterCriteria {
-	return &types.FilterCriteria{Filters: []types.Filter{{Pattern: aws.String(filter(spec.Source, spec.Types))}}}
 }
 
 func (h mappingHandler) Create(ctx context.Context, desired busker.Resource) error {
@@ -119,17 +92,11 @@ func (h mappingHandler) Create(ctx context.Context, desired busker.Resource) err
 	if err != nil {
 		return err
 	}
-	// Lambda checks that the role can read the stream, and a new role takes time to work.
-	return kit.Retry(ctx, time.Minute, func(err error) bool {
-		return awskit.IsCode(err, "InvalidParameterValueException") && strings.Contains(err.Error(), "role")
-	}, func() error {
-		_, err := h.lambda.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
-			FunctionName: aws.String(functionName(h.Deployment)), EventSourceArn: &arn, Tags: h.Tags(nil),
-			// LATEST can miss events that are published while the mapping is being set up.
-			StartingPosition: types.EventSourcePositionAtTimestamp, StartingPositionTimestamp: &h.started,
-			FilterCriteria: criteria(spec), FunctionResponseTypes: responseTypes, BatchSize: aws.Int32(batchSize),
-		})
-		return err
+	return h.worker.CreateMapping(ctx, &lambda.CreateEventSourceMappingInput{
+		FunctionName: aws.String(awsworker.FunctionName(h.Deployment)), EventSourceArn: &arn, Tags: h.Tags(nil),
+		// LATEST can miss events that are published while the mapping is being set up.
+		StartingPosition: types.EventSourcePositionAtTimestamp, StartingPositionTimestamp: &h.started,
+		FilterCriteria: filter.Criteria(spec.Source, spec.Types), FunctionResponseTypes: awsworker.ResponseTypes, BatchSize: aws.Int32(batchSize),
 	})
 }
 
@@ -149,24 +116,19 @@ func (h mappingHandler) Update(ctx context.Context, live, desired busker.Resourc
 		return err
 	}
 	return h.change(ctx, desired, func(id *string) error {
-		_, err := h.lambda.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{
-			UUID: id, Enabled: aws.Bool(true), FilterCriteria: criteria(spec), FunctionResponseTypes: responseTypes,
+		return h.worker.UpdateMapping(ctx, &lambda.UpdateEventSourceMappingInput{
+			UUID: id, Enabled: aws.Bool(true), FilterCriteria: filter.Criteria(spec.Source, spec.Types), FunctionResponseTypes: awsworker.ResponseTypes,
 			BatchSize: aws.Int32(batchSize), MaximumBatchingWindowInSeconds: aws.Int32(0), ParallelizationFactor: aws.Int32(1),
 			MaximumRetryAttempts: aws.Int32(-1), MaximumRecordAgeInSeconds: aws.Int32(-1),
 		})
-		return err
 	})
 }
 
 func (h mappingHandler) Delete(ctx context.Context, live busker.Resource) error {
-	return awskit.Gone(h.change(ctx, live, func(id *string) error {
-		_, err := h.lambda.DeleteEventSourceMapping(ctx, &lambda.DeleteEventSourceMappingInput{UUID: id})
-		return err
-	}))
+	return h.change(ctx, live, func(id *string) error { return h.worker.DeleteMapping(ctx, id) })
 }
 
-// change does something to every mapping with a resource's name. Lambda refuses while an
-// earlier change to one is still under way.
+// change does something to every mapping with a resource's name.
 func (h mappingHandler) change(ctx context.Context, r busker.Resource, do func(id *string) error) error {
 	found, err := h.all(ctx)
 	if err != nil {
@@ -177,7 +139,7 @@ func (h mappingHandler) change(ctx context.Context, r busker.Resource, do func(i
 		if pairName(h.Deployment, consumer, stream) != r.Name {
 			continue
 		}
-		if err := kit.Retry(ctx, 3*time.Minute, func(err error) bool { return awskit.IsCode(err, "ResourceInUseException") }, func() error { return do(m.UUID) }); err != nil {
+		if err := do(m.UUID); err != nil {
 			return err
 		}
 	}

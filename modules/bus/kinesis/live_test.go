@@ -11,13 +11,15 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/conformance"
+	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/awslambda"
 	"github.com/henryupton/busker/modules/internal/awstest"
+	"github.com/henryupton/busker/modules/internal/awsworker"
 )
 
 // These tests create real resources and delete them again. awstest says what they need.
@@ -83,10 +85,10 @@ func (h *harness) Forge(ctx context.Context, source string, e busker.Event) erro
 }
 
 func (h *harness) DeadLetters(ctx context.Context, route string) ([]conformance.DeadLetter, error) {
-	bodies, err := h.Drain(ctx, deadLetterName(h.Deployment, route))
+	bodies, err := h.Drain(ctx, awskit.DeadLetterName(h.Deployment, route))
 	var out []conformance.DeadLetter
 	for _, b := range bodies {
-		var d deadLetter
+		var d awslambda.DeadLetter
 		var e busker.Event
 		if err := errors.Join(json.Unmarshal([]byte(b), &d), json.Unmarshal(d.Event, &e)); err != nil {
 			return nil, err
@@ -144,13 +146,13 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	stream, consumer := namesIn(*mappings[0].EventSourceArn)
-	name := functionName(f.Deployment)
+	name := awsworker.FunctionName(f.Deployment)
 	alpha := s.streamARN(streamName(f.Deployment, "alpha"))
 	for _, err := range []error{
-		second(s.lambda.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{UUID: mappings[0].UUID, Enabled: aws.Bool(false)})),
-		second(s.lambda.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{FunctionName: &name, MemorySize: aws.Int32(256)})),
+		second(s.worker.Lambda.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{UUID: mappings[0].UUID, Enabled: aws.Bool(false)})),
+		second(s.worker.Lambda.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{FunctionName: &name, MemorySize: aws.Int32(256)})),
 		second(s.streams.PutResourcePolicy(ctx, &kinesis.PutResourcePolicyInput{ResourceARN: &alpha, Policy: aws.String(publishDocument(alpha, f.Beta))})),
-		second(s.iam.PutRolePolicy(ctx, &iam.PutRolePolicyInput{RoleName: &name, PolicyName: aws.String(basePolicy), PolicyDocument: aws.String(strings.Replace(workerRoleHandler{s}.document(workerRoleSpec{}), "sqs:SendMessage", "sqs:*", 1))})),
+		f.WidenWorkerRole(ctx, name),
 	} {
 		if err != nil {
 			t.Fatal(err)

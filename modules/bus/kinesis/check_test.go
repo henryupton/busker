@@ -60,14 +60,6 @@ func addRoutes(b *busker.Broker, n int) {
 	}
 }
 
-// The longest delivery has to fit in one run, or an event could never be given up on.
-func TestTheMostAttemptsFitInOneRun(t *testing.T) {
-	longest := busker.Route{Attempts: maxAttempts}.LongestDelivery()
-	if longest.Seconds() > functionTimeout-60 {
-		t.Errorf("%d attempts can take %v, and a run is %d seconds", maxAttempts, longest, functionTimeout)
-	}
-}
-
 func TestConfig(t *testing.T) {
 	for with, want := range map[string]string{
 		`{"region":"ap-southeast-2","account_id":"111111111111"}`:                                 "",

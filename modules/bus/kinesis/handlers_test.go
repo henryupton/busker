@@ -1,21 +1,16 @@
 package kinesis
 
 import (
-	"bytes"
 	"context"
-	"net/http"
-	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
 	"github.com/henryupton/busker"
-	"github.com/henryupton/busker/internal/worker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/awsworker"
 	"github.com/henryupton/busker/modules/internal/kit"
 	"github.com/henryupton/busker/reconcile"
 )
@@ -42,7 +37,7 @@ func ofKind(t *testing.T, kind string) []busker.Resource {
 func liveMapping(spec mappingSpec) types.EventSourceMappingConfiguration {
 	return types.EventSourceMappingConfiguration{
 		EventSourceArn: aws.String("arn:aws:kinesis:ap-southeast-2:111111111111:stream/" + spec.Stream + "/consumer/" + spec.Consumer + ":1798069171"),
-		State:          aws.String("Enabled"), FilterCriteria: criteria(spec), FunctionResponseTypes: responseTypes, BatchSize: aws.Int32(batchSize),
+		State:          aws.String("Enabled"), FilterCriteria: filter.Criteria(spec.Source, spec.Types), FunctionResponseTypes: awsworker.ResponseTypes, BatchSize: aws.Int32(batchSize),
 		MaximumBatchingWindowInSeconds: aws.Int32(0), ParallelizationFactor: aws.Int32(1), MaximumRetryAttempts: aws.Int32(-1), MaximumRecordAgeInSeconds: aws.Int32(-1),
 	}
 }
@@ -82,22 +77,6 @@ func TestMappingReadsBack(t *testing.T) {
 	}
 }
 
-func TestWorkerAccessReadsBack(t *testing.T) {
-	h := workerAccessHandler{offline()}
-	for _, spec := range []workerAccessSpec{
-		{Queues: []string{"arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo"}, Secrets: []string{"arn:aws:secretsmanager:us-east-1:111111111111:secret:x-AbCdEf", "crm/api-key"}},
-		{Secrets: []string{"crm/api-key"}},
-	} {
-		doc := h.document(spec)
-		if got := h.parse(doc); !reflect.DeepEqual(got, spec) {
-			t.Errorf("got %+v, want %+v from %s", got, spec, doc)
-		}
-		if got := h.parse(strings.Replace(doc, "GetSecretValue", "*", 1)); !reflect.DeepEqual(got, workerAccessSpec{}) {
-			t.Errorf("an edited policy read back as %+v", got)
-		}
-	}
-}
-
 func TestNamesIn(t *testing.T) {
 	for arn, want := range map[string][2]string{
 		"arn:aws:kinesis:ap-southeast-2:111111111111:stream/busker-prod--billing/consumer/busker-prod--crm:1798069171": {"busker-prod--billing", "busker-prod--crm"},
@@ -109,44 +88,6 @@ func TestNamesIn(t *testing.T) {
 			t.Errorf("%s: got %s, %s", arn, stream, consumer)
 		}
 	}
-}
-
-func TestSettingsReadBackFromTheFunction(t *testing.T) {
-	settings := worker.Settings(example())
-	code, err := pack(bytes.Repeat([]byte("busker "), 100_000), settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again, err := pack(bytes.Repeat([]byte("busker "), 100_000), settings); err != nil || !bytes.Equal(code, again) {
-		t.Error("the same input gave a different file")
-	}
-	read, requests := 0, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requests++
-		counted := &counter{ResponseWriter: w}
-		http.ServeContent(counted, r, "code.zip", time.Time{}, bytes.NewReader(code))
-		read += counted.n
-	}))
-	defer server.Close()
-	got, err := readSettings(context.Background(), server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, settings) {
-		t.Errorf("got %+v\nwant %+v", got, settings)
-	}
-	t.Logf("read %d of %d bytes in %d requests", read, len(code), requests)
-}
-
-type counter struct {
-	http.ResponseWriter
-	n int
-}
-
-func (c *counter) Write(p []byte) (int, error) {
-	n, err := c.ResponseWriter.Write(p)
-	c.n += n
-	return n, err
 }
 
 func TestReport(t *testing.T) {

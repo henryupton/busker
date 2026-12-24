@@ -2,15 +2,12 @@ package kinesis
 
 import (
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"slices"
 	"strings"
 
 	"github.com/henryupton/busker"
-	"github.com/henryupton/busker/internal/worker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/awsworker"
 	"github.com/henryupton/busker/modules/internal/kit"
 )
 
@@ -26,25 +23,6 @@ type (
 		Key           string            `json:"key"`
 		Labels        map[string]string `json:"labels"`
 		Drift         string            `json:"drift"`
-	}
-	logGroupSpec struct {
-		Labels map[string]string `json:"labels"`
-		Drift  string            `json:"drift"`
-	}
-	workerRoleSpec struct {
-		Key   string `json:"key"` // only if it isn't AWS's own
-		Drift string `json:"drift"`
-	}
-	workerAccessSpec struct {
-		Queues  []string `json:"queues"`
-		Secrets []string `json:"secrets"`
-	}
-	functionSpec struct {
-		Worker string                  `json:"worker"`
-		With   json.RawMessage         `json:"with"`
-		Routes map[string]busker.Route `json:"routes"`
-		Labels map[string]string       `json:"labels"`
-		Drift  string                  `json:"drift"`
 	}
 	consumerSpec struct {
 		Stream   string            `json:"stream"`
@@ -66,14 +44,6 @@ func streamName(deployment, source string) string { return busker.Name(deploymen
 
 // consumerName is how the worker knows which subscription a batch is for.
 func consumerName(deployment, route string) string { return busker.Name(deployment, 128, route) }
-
-func deadLetterName(deployment, route string) string {
-	return busker.Name(deployment, 75, route, "dead")
-}
-
-func functionName(deployment string) string { return busker.Name(deployment, 64, "worker") }
-
-func logGroupName(deployment string) string { return "/aws/lambda/" + functionName(deployment) }
 
 // pairName names a subscription's reader of one stream.
 func pairName(deployment, consumer, stream string) string {
@@ -101,7 +71,7 @@ func resources(b busker.Broker) ([]busker.Resource, error) {
 		streams = append(streams, stream)
 	}
 	for _, r := range b.Routes {
-		queue := kit.Resource("queue", deadLetterName(dep, r.Name), awskit.QueueSpec{Labels: r.Labels})
+		queue := kit.Resource("queue", awskit.DeadLetterName(dep, r.Name), awskit.QueueSpec{Labels: r.Labels})
 		queue.HoldsData = true
 		queues = append(queues, queue)
 		if !r.Enabled {
@@ -114,59 +84,21 @@ func resources(b busker.Broker) ([]busker.Resource, error) {
 			mappings = append(mappings, kit.Resource("mapping", name, mappingSpec{Stream: stream, Consumer: consumer, Source: source, Types: r.Types}))
 		}
 	}
-	return slices.Concat(streams, queues, workerResources(b, c), consumers, mappings), nil
+	return slices.Concat(streams, queues, awsworker.Resources(b, reads(b, c)...), consumers, mappings), nil
 }
 
-// workerResources is empty if nothing needs delivering.
-func workerResources(b busker.Broker, c Config) []busker.Resource {
-	dep, settings := b.Bus.Name, worker.Settings(b)
-	if len(settings.Routes) == 0 {
-		return nil
+// reads is what the worker's role needs to get events from the streams.
+func reads(b busker.Broker, c Config) []awskit.Statement {
+	s := awskit.Scope{Region: c.Region, Account: c.AccountID, Deployment: b.Bus.Name}
+	out := []awskit.Statement{{Sid: "Read", Effect: "Allow", Resource: s.ARN("kinesis", "stream/"+busker.Prefix(b.Bus.Name)+"*"), Action: []string{
+		"kinesis:DescribeStream", "kinesis:DescribeStreamSummary", "kinesis:DescribeStreamConsumer",
+		"kinesis:GetRecords", "kinesis:GetShardIterator", "kinesis:ListShards", "kinesis:SubscribeToShard",
+	}}}
+	if c.KMSKeyARN != "" {
+		out = append(out, awskit.Statement{Sid: "Decrypt", Effect: "Allow", Action: "kms:Decrypt", Resource: c.KMSKeyARN})
 	}
-	name := functionName(dep)
-	out := []busker.Resource{
-		kit.Resource("log-group", logGroupName(dep), logGroupSpec{Labels: b.Bus.Labels}),
-		kit.Resource("worker-role", name, workerRoleSpec{Key: c.KMSKeyARN}),
-	}
-	var access workerAccessSpec
-	routes := map[string]busker.Route{}
-	for _, r := range settings.Routes {
-		routes[r.Name] = r
-		end := r.Destination.Endpoint
-		if end.Port == "aws-sqs" {
-			access.Queues = append(access.Queues, end.Address)
-		}
-		if secret, ok := strings.CutPrefix(end.Secret, awskit.SecretStore); ok {
-			access.Secrets = append(access.Secrets, secret)
-		}
-	}
-	access.Queues, access.Secrets = distinct(access.Queues), distinct(access.Secrets)
-	if len(access.Queues)+len(access.Secrets) > 0 {
-		out = append(out, kit.Resource("worker-access", accessName(access), access))
-	}
-	return append(out, kit.Resource("function", name, functionSpec{Worker: b.Worker.Version, With: settings.Bus.With, Routes: routes, Labels: b.Bus.Labels}))
+	return out
 }
 
-func distinct(items []string) []string { return slices.Compact(slices.Sorted(slices.Values(items))) }
-
-// accessName changes with what's in it. That makes a change into a new policy and then the
-// end of the old one, with the function updated in between, so deliveries that are still
-// using the old settings keep their permissions.
-func accessName(a workerAccessSpec) string {
-	sum := sha256.Sum256([]byte(strings.Join(a.Queues, " ") + "\n" + strings.Join(a.Secrets, " ")))
-	return "access-" + hex.EncodeToString(sum[:4])
-}
-
-// filter is what Lambda checks before it calls the worker. The source is in it because the
-// stream proves who published an event, and the event itself could claim anything.
-func filter(source string, types []string) string {
-	data := map[string][]string{"source": {source}}
-	if len(types) > 0 {
-		data["type"] = types
-	}
-	raw, err := json.Marshal(map[string]any{"data": data})
-	if err != nil {
-		panic(err) // only strings, so it can't fail
-	}
-	return string(raw)
-}
+// filter works on the events in a Kinesis batch.
+const filter awsworker.Filter = "data"

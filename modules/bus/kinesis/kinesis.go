@@ -68,7 +68,7 @@ func (m Bus) Plan(ctx context.Context, b busker.Broker) (busker.Plan, error) {
 		return busker.Plan{}, err
 	}
 	if !b.Teardown {
-		if err := s.checkSecrets(ctx, b.Routes); err != nil {
+		if err := s.worker.CheckSecrets(ctx, b.Routes); err != nil {
 			return busker.Plan{}, err
 		}
 	}

@@ -1,4 +1,4 @@
-package kinesis
+package awsworker
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 
 // logGroupHandler manages the worker's log group. Lambda would make one by itself, but it
 // would keep logs forever and outlive the function.
-type logGroupHandler struct{ *session }
+type logGroupHandler struct{ *Worker }
 
 const logRetention int32 = 14 // days, the same as the dead-letter queues
 

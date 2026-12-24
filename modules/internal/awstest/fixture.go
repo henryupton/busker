@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -260,4 +261,21 @@ func (f *Fixture) ExpectNotOurs(t *testing.T, module busker.BusModule, b busker.
 			time.Sleep(3 * time.Second)
 		}
 	}
+}
+
+// WidenWorkerRole edits the worker's role the way a person might, by letting it do anything
+// to its dead-letter queues.
+func (f *Fixture) WidenWorkerRole(ctx context.Context, name string) error {
+	in := &iam.GetRolePolicyInput{RoleName: &name, PolicyName: aws.String("worker")}
+	out, err := f.IAM.GetRolePolicy(ctx, in)
+	if err != nil {
+		return err
+	}
+	doc, err := url.QueryUnescape(*out.PolicyDocument)
+	if err != nil {
+		return err
+	}
+	wider := strings.Replace(doc, "sqs:SendMessage", "sqs:*", 1)
+	_, err = f.IAM.PutRolePolicy(ctx, &iam.PutRolePolicyInput{RoleName: &name, PolicyName: in.PolicyName, PolicyDocument: &wider})
+	return err
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/internal/worker"
+	"github.com/henryupton/busker/modules/internal/awslambda"
 )
 
 // batchOf makes what Lambda sends the worker. Each event's sequence number is its position.
@@ -79,8 +80,8 @@ func TestBatch(t *testing.T) {
 				sent = append(sent, e.ID)
 				return tt.answers[e.ID]
 			}
-			r := newReader(worker.Settings(example()), deliver, func(_ context.Context, queue, body string) error {
-				var d deadLetter
+			r, err := newReader(worker.Settings(example()), deliver, func(_ context.Context, queue, body string) error {
+				var d awslambda.DeadLetter
 				if err := json.Unmarshal([]byte(body), &d); err != nil {
 					return err
 				}
@@ -89,7 +90,10 @@ func TestBatch(t *testing.T) {
 				}
 				return tt.sendErr
 			})
-			got, err := r.batch(context.Background(), batchOf(t, tt.stream, tt.consumer, tt.events...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := r.batch(context.Background(), "", batchOf(t, tt.stream, tt.consumer, tt.events...))
 			if tt.err != "" {
 				if err == nil || !strings.HasPrefix(err.Error(), tt.err) {
 					t.Errorf("got %v, want %s", err, tt.err)
@@ -110,21 +114,14 @@ func TestBatch(t *testing.T) {
 }
 
 func TestBatchNeedsTimeForTheLongestDelivery(t *testing.T) {
-	r := newReader(worker.Settings(example()), func(context.Context, string, []byte) error { t.Error("started anyway"); return nil }, nil)
+	r, err := newReader(worker.Settings(example()), func(context.Context, string, []byte) error { t.Error("started anyway"); return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // five attempts can take 65 seconds
 	defer cancel()
-	got, err := r.batch(ctx, batchOf(t, "busker-prod--billing", "busker-prod--ledger-all", made("billing", "e1", "a")))
+	got, err := r.batch(ctx, "", batchOf(t, "busker-prod--billing", "busker-prod--ledger-all", made("billing", "e1", "a")))
 	if raw, _ := json.Marshal(got); err != nil || string(raw) != `{"batchItemFailures":[{"itemIdentifier":"0"}]}` {
 		t.Errorf("got %s, %v", raw, err)
-	}
-}
-
-func TestDeadLetterFitsInSQS(t *testing.T) {
-	var rec record
-	rec.Kinesis.SequenceNumber = "42"
-	rec.Kinesis.Data = []byte(`"` + strings.Repeat("x", maxMessage-10) + `"`)
-	body, err := deadLetterFor("crm", "busker-prod--billing", rec, &busker.DeliveryError{Attempts: 5, Err: errors.New(strings.Repeat("é", 5000))})
-	if err != nil || len(body) > maxMessage || !strings.Contains(body, `"sequence_number":"42"`) || !strings.Contains(body, "only in the stream") {
-		t.Errorf("got %d bytes, %v: %.200s", len(body), err, body)
 	}
 }

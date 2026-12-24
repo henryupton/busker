@@ -84,7 +84,28 @@
     "name": "busker-prod--worker",
     "spec": {
       "drift": "",
-      "key": "arn:aws:kms:ap-southeast-2:111111111111:key/0123"
+      "reads": [
+        {
+          "Action": [
+            "kinesis:DescribeStream",
+            "kinesis:DescribeStreamSummary",
+            "kinesis:DescribeStreamConsumer",
+            "kinesis:GetRecords",
+            "kinesis:GetShardIterator",
+            "kinesis:ListShards",
+            "kinesis:SubscribeToShard"
+          ],
+          "Effect": "Allow",
+          "Resource": "arn:aws:kinesis:ap-southeast-2:111111111111:stream/busker-prod--*",
+          "Sid": "Read"
+        },
+        {
+          "Action": "kms:Decrypt",
+          "Effect": "Allow",
+          "Resource": "arn:aws:kms:ap-southeast-2:111111111111:key/0123",
+          "Sid": "Decrypt"
+        }
+      ]
     }
   },
   {

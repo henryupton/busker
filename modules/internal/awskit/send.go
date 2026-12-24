@@ -39,3 +39,10 @@ func SendTo(ctx context.Context, client *sqs.Client, queueARN string, in *sqs.Se
 
 // SQS refuses these two characters. A JSON string can hold them escaped instead.
 var notInSQS = strings.NewReplacer("\uFFFE", `\ufffe`, "\uFFFF", `\uffff`)
+
+// SendBody sends a plain message to any queue.
+func SendBody(client *sqs.Client) func(ctx context.Context, queueARN, body string) error {
+	return func(ctx context.Context, queueARN, body string) error {
+		return SendTo(ctx, client, queueARN, &sqs.SendMessageInput{MessageBody: &body})
+	}
+}

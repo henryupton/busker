@@ -1,21 +1,17 @@
 package kinesis
 
 import (
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/awsworker"
 )
 
-// Limits that AWS sets, except for attempts. They all have to fit in one 15-minute run of
-// the worker, or an event could be started again forever and never be dead-lettered.
+// AWS's limits.
 const (
 	maxRetentionDays = 365
 	maxConsumers     = 20 // on one stream
-	maxFilterBytes   = 4096
-	maxAttempts      = 20
 )
 
 // Check reports what Kinesis can't do, before anything calls AWS.
@@ -30,7 +26,7 @@ func (Bus) Check(b busker.Broker) []error {
 	}
 	readers := map[string]int{}
 	for _, r := range b.Routes {
-		if err := checkRoute(r); err != nil {
+		if err := awsworker.CheckRoute(r, "Kinesis", filter); err != nil {
 			errs = append(errs, fmt.Errorf("subscription %q: %w", r.Name, err))
 		}
 		if r.Enabled {
@@ -48,25 +44,4 @@ func (Bus) Check(b busker.Broker) []error {
 		}
 	}
 	return errs
-}
-
-func checkRoute(r busker.Route) error {
-	errs := []error{awskit.CheckOrdering(r)}
-	if r.Attempts > maxAttempts {
-		errs = append(errs, fmt.Errorf("attempts can be %d at most on Kinesis", maxAttempts))
-	}
-	for _, source := range r.Sources {
-		if n := len(filter(source, r.Types)); n > maxFilterBytes {
-			errs = append(errs, fmt.Errorf("its event types need a filter of %d bytes, and Lambda allows %d. Use events: \"*\" or split it up", n, maxFilterBytes))
-			break
-		}
-	}
-	if store, _, _ := strings.Cut(r.Destination.Endpoint.Secret, ":"); store != "" {
-		if _, ok := busker.LookupSecretStore(store); !ok {
-			errs = append(errs, fmt.Errorf("destination %q: secret store %q isn't built into this busker", r.Destination.Name, store))
-		} else if store == "gcp-secretmanager" {
-			errs = append(errs, fmt.Errorf("destination %q: the worker runs in AWS, so it can't read a secret from Google Cloud", r.Destination.Name))
-		}
-	}
-	return errors.Join(errs...)
 }

@@ -25,6 +25,11 @@ type QueueSpec struct {
 	Drift  string            `json:"drift"`
 }
 
+// DeadLetterName is a subscription's dead-letter queue, unless the bus needs a FIFO one.
+func DeadLetterName(deployment, route string) string {
+	return busker.Name(deployment, 75, route, "dead")
+}
+
 const deadLetterRetention = "1209600" // 14 days, the longest SQS allows
 
 func (h QueueHandler) List(ctx context.Context, deployment string) ([]busker.Resource, error) {
