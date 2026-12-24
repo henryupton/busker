@@ -13,6 +13,7 @@ import (
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awsworker"
 	"github.com/henryupton/busker/modules/internal/kit"
+	"github.com/henryupton/busker/reconcile"
 )
 
 // mappingHandler manages the event source mappings, which are what make Lambda read a topic
@@ -26,6 +27,20 @@ const (
 	// too, and each finishes at least one event, so this can't be less than batchSize.
 	maxRetries = 100
 )
+
+// roleHandler keeps the worker's role until Lambda has finished with it. Lambda deletes its
+// network interfaces with that role, and leaves them in the cluster's network if it can't.
+type roleHandler struct {
+	reconcile.Handler
+	worker *awsworker.Worker
+}
+
+func (h roleHandler) Delete(ctx context.Context, live busker.Resource) error {
+	if err := h.worker.AwaitMappings(ctx); err != nil {
+		return err
+	}
+	return h.Handler.Delete(ctx, live)
+}
 
 func (h mappingHandler) List(ctx context.Context, _ string) ([]busker.Resource, error) {
 	found, err := h.all(ctx)

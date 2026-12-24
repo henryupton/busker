@@ -56,6 +56,7 @@ Names start `busker-<deployment>--`. busker doesn't create the cluster, publishe
 - A subscription that's turned off keeps only its dead-letter queue.
 - A new subscription can take a few minutes to deliver its first event. It doesn't miss any, because it starts from the time of the `apply`.
 - Lambda keeps at least one [poller](https://docs.aws.amazon.com/lambda/latest/dg/kafka-scaling-modes.html) running for the deployment, and [charges for it](https://aws.amazon.com/lambda/pricing/) by the hour, even when it's idle. The subscriptions share it, and Lambda adds more when there's more to read. With pollers, the cluster's network doesn't need a NAT gateway or VPC endpoints.
+- Lambda puts network interfaces in the cluster's subnets. `busker destroy` waits a few minutes for Lambda to remove them, and so does an `apply` that turns off the last subscription.
 
 ## The worker
 

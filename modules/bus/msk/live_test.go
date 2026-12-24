@@ -230,7 +230,7 @@ func TestLifecycle(t *testing.T) {
 	settings["cleanup.policy"] = "compact"
 	policy := s.IAMARN("policy", awskit.PublishPolicyName(f.Deployment, f.Alpha))
 	for _, err := range []error{
-		second(s.worker.Lambda.UpdateEventSourceMapping(ctx, &lambda.UpdateEventSourceMappingInput{UUID: mappings[0].UUID, Enabled: aws.Bool(false)})),
+		s.worker.UpdateMapping(ctx, &lambda.UpdateEventSourceMappingInput{UUID: mappings[0].UUID, Enabled: aws.Bool(false)}),
 		second(s.worker.Lambda.UpdateFunctionConfiguration(ctx, &lambda.UpdateFunctionConfigurationInput{FunctionName: &name, MemorySize: aws.Int32(256)})),
 		second(s.kafka.UpdateTopic(ctx, &kafka.UpdateTopicInput{ClusterArn: &s.config.ClusterARN, TopicName: &alpha, Configs: encode(settings)})),
 		second(s.iam.DetachRolePolicy(ctx, &iam.DetachRolePolicyInput{RoleName: aws.String(awskit.LastPart(f.Alpha)), PolicyArn: &policy})),

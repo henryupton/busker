@@ -57,11 +57,17 @@ func newSession(ctx context.Context, b busker.Broker, cfg, iamCfg aws.Config) (*
 
 // kinds is in creation order.
 func (s *session) kinds() []reconcile.Kind {
+	worker := s.worker.Kinds()
+	for i, k := range worker {
+		if k.Name == "worker-role" {
+			worker[i].Handler = roleHandler{k.Handler, s.worker}
+		}
+	}
 	return slices.Concat([]reconcile.Kind{
 		{Name: "topic", Handler: topicHandler{s}, Together: true},
 		{Name: "publish-policy", Handler: awskit.PublishPolicyHandler{Scope: s.Scope, IAM: s.iam, Document: publishDocument, Read: readPublishDocument}},
 		{Name: "queue", Handler: awskit.QueueHandler{Scope: s.Scope, SQS: s.queues}},
-	}, s.worker.Kinds(), []reconcile.Kind{
+	}, worker, []reconcile.Kind{
 		{Name: "alias", Handler: aliasHandler{s}},
 		{Name: "mapping", Handler: mappingHandler{s}},
 	})

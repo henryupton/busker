@@ -3,6 +3,7 @@ package awsworker
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,19 @@ var ResponseTypes = []types.FunctionResponseType{types.FunctionResponseTypeRepor
 // busker's, so they are too, and there's no need to read each one's tags. AWS can list only
 // one function's, but it leaves out those that call an alias.
 func (w *Worker) Mappings(ctx context.Context) ([]types.EventSourceMappingConfiguration, error) {
+	all, err := w.mappings(ctx)
+	return slices.DeleteFunc(all, func(m types.EventSourceMappingConfiguration) bool { return aws.ToString(m.State) == "Deleting" }), err
+}
+
+// AwaitMappings waits until the deleted ones have gone, which can take minutes.
+func (w *Worker) AwaitMappings(ctx context.Context) error {
+	return kit.Until(ctx, 10*time.Minute, func() (bool, error) {
+		left, err := w.mappings(ctx)
+		return len(left) == 0, err
+	})
+}
+
+func (w *Worker) mappings(ctx context.Context) ([]types.EventSourceMappingConfiguration, error) {
 	var out []types.EventSourceMappingConfiguration
 	function := w.ARN("lambda", "function:"+FunctionName(w.Deployment))
 	pages := lambda.NewListEventSourceMappingsPaginator(w.Lambda, &lambda.ListEventSourceMappingsInput{})
@@ -69,7 +83,7 @@ func (w *Worker) Mappings(ctx context.Context) ([]types.EventSourceMappingConfig
 		}
 		for _, m := range page.EventSourceMappings {
 			calls := aws.ToString(m.FunctionArn)
-			if (calls == function || strings.HasPrefix(calls, function+":")) && aws.ToString(m.State) != "Deleting" {
+			if calls == function || strings.HasPrefix(calls, function+":") {
 				out = append(out, m)
 			}
 		}
