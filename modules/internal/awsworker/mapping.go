@@ -56,17 +56,20 @@ func (f Filter) Read(c *types.FilterCriteria) (source string, eventTypes []strin
 var ResponseTypes = []types.FunctionResponseType{types.FunctionResponseTypeReportBatchItemFailures}
 
 // Mappings lists what makes Lambda read from somewhere and call the worker. The function is
-// busker's, so they are too, and there's no need to read each one's tags.
+// busker's, so they are too, and there's no need to read each one's tags. AWS can list only
+// one function's, but it leaves out those that call an alias.
 func (w *Worker) Mappings(ctx context.Context) ([]types.EventSourceMappingConfiguration, error) {
 	var out []types.EventSourceMappingConfiguration
-	pages := lambda.NewListEventSourceMappingsPaginator(w.Lambda, &lambda.ListEventSourceMappingsInput{FunctionName: aws.String(FunctionName(w.Deployment))})
+	function := w.ARN("lambda", "function:"+FunctionName(w.Deployment))
+	pages := lambda.NewListEventSourceMappingsPaginator(w.Lambda, &lambda.ListEventSourceMappingsInput{})
 	for pages.HasMorePages() {
 		page, err := pages.NextPage(ctx)
 		if err != nil {
-			return nil, awskit.Gone(err)
+			return nil, err
 		}
 		for _, m := range page.EventSourceMappings {
-			if aws.ToString(m.State) != "Deleting" {
+			calls := aws.ToString(m.FunctionArn)
+			if (calls == function || strings.HasPrefix(calls, function+":")) && aws.ToString(m.State) != "Deleting" {
 				out = append(out, m)
 			}
 		}
