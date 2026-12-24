@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -47,13 +48,13 @@ func (r replacing) Replace(_ context.Context, _, d busker.Resource) error {
 func TestLive(t *testing.T) {
 	bus, queue := res("", "b", nil), res("", "q", nil)
 	got, err := Live(context.Background(), []Kind{
-		{"bus", memory{live: []busker.Resource{bus}}},
-		{"queue", memory{live: []busker.Resource{queue}}},
+		{Name: "bus", Handler: memory{live: []busker.Resource{bus}}},
+		{Name: "queue", Handler: memory{live: []busker.Resource{queue}}},
 	}, "prod")
 	if err != nil || len(got) != 2 || key(got[0]) != "bus/b" || key(got[1]) != "queue/q" {
 		t.Errorf("got %+v, %v", got, err)
 	}
-	if _, err := Live(context.Background(), []Kind{{"bus", memory{}}}, "x"); err == nil || err.Error() != "list bus: wrong deployment" {
+	if _, err := Live(context.Background(), []Kind{{Name: "bus", Handler: memory{}}}, "x"); err == nil || err.Error() != "list bus: wrong deployment" {
 		t.Errorf("got %v", err)
 	}
 }
@@ -82,7 +83,7 @@ func TestApply(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var log []string
-			kinds := []Kind{{"queue", tt.handler(memory{fail: tt.fail, log: &log})}}
+			kinds := []Kind{{Name: "queue", Handler: tt.handler(memory{fail: tt.fail, log: &log})}}
 			err := Apply(context.Background(), kinds, busker.Plan{Changes: tt.changes})
 			if (err == nil) != (tt.err == "") || (err != nil && err.Error() != tt.err) {
 				t.Errorf("got error %v, want %q", err, tt.err)
@@ -97,12 +98,50 @@ func TestApply(t *testing.T) {
 func TestApplyErrorListsWhatWasDone(t *testing.T) {
 	var log []string
 	a, b := res("queue", "a", nil), res("queue", "b", nil)
-	err := Apply(context.Background(), []Kind{{"queue", memory{fail: "b", log: &log}}}, busker.Plan{Changes: []busker.Change{
+	err := Apply(context.Background(), []Kind{{Name: "queue", Handler: memory{fail: "b", log: &log}}}, busker.Plan{Changes: []busker.Change{
 		{Action: busker.Create, Desired: &a}, {Action: busker.Create, Desired: &b},
 	}})
 	var partial *busker.ApplyError
 	if !errors.As(err, &partial) || len(partial.Done) != 1 || partial.Done[0].Resource().Name != "a" {
 		t.Errorf("got %#v", err)
+	}
+}
+
+// meeting only finishes a create when it's been asked for three at once.
+type meeting struct {
+	memory
+	arrived chan string
+	all     *sync.WaitGroup
+}
+
+func (m meeting) Create(_ context.Context, r busker.Resource) error {
+	m.all.Done()
+	m.all.Wait()
+	m.arrived <- r.Name
+	if r.Name == "b" {
+		return errors.New("access denied")
+	}
+	return nil
+}
+
+func TestTogether(t *testing.T) {
+	var log []string
+	m := meeting{memory{log: &log}, make(chan string, 3), &sync.WaitGroup{}}
+	m.all.Add(3)
+	var changes []busker.Change
+	for _, name := range []string{"a", "b", "c"} {
+		r := res("queue", name, nil)
+		changes = append(changes, busker.Change{Action: busker.Create, Desired: &r})
+	}
+	last := res("queue", "old", nil)
+	changes = append(changes, busker.Change{Action: busker.Delete, Live: &last})
+	err := Apply(context.Background(), []Kind{{Name: "queue", Handler: m, Together: true}}, busker.Plan{Changes: changes})
+	var partial *busker.ApplyError
+	if !errors.As(err, &partial) || err.Error() != "create queue b: access denied" || len(partial.Done) != 2 || partial.Done[1].Resource().Name != "c" {
+		t.Errorf("got %v after %+v", err, partial)
+	}
+	if len(m.arrived) != 3 || len(log) > 0 {
+		t.Errorf("made %d, and then %v", len(m.arrived), log)
 	}
 }
 
@@ -143,7 +182,7 @@ func TestSettle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			asked := 0
-			kinds := []Kind{{"queue", lagging{before: tt.before, after: tt.after, asked: &asked, lag: tt.lag}}}
+			kinds := []Kind{{Name: "queue", Handler: lagging{before: tt.before, after: tt.after, asked: &asked, lag: tt.lag}}}
 			err := settle(context.Background(), kinds, "prod", tt.changes, time.Millisecond, 50*time.Millisecond)
 			if (err == nil) != (tt.err == "") || (err != nil && err.Error() != tt.err) {
 				t.Errorf("got %v, want %q", err, tt.err)

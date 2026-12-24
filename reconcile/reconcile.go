@@ -29,6 +29,10 @@ type Replacer interface {
 type Kind struct {
 	Name    string
 	Handler Handler
+
+	// Together lets Apply make several changes at once, which suits a slow API. The handler
+	// has to be safe for that, and no change can need another of the same kind first.
+	Together bool
 }
 
 // Live lists everything a deployment owns. Put kinds in the order they're created,
@@ -56,17 +60,45 @@ func Live(ctx context.Context, kinds []Kind, deployment string) ([]busker.Resour
 // Apply makes each change in order and stops at the first error, which is a
 // *busker.ApplyError listing what was already done.
 func Apply(ctx context.Context, kinds []Kind, p busker.Plan) error {
-	handlers := map[string]Handler{}
+	byName := map[string]Kind{}
 	for _, k := range kinds {
-		handlers[k.Name] = k.Handler
+		byName[k.Name] = k
 	}
-	for i, c := range p.Changes {
-		r := c.Resource()
-		if err := apply(ctx, handlers[r.Kind], c); err != nil {
-			return &busker.ApplyError{Done: p.Changes[:i], Err: fmt.Errorf("%s %s %s: %w", c.Action, r.Kind, r.Name, err)}
+	for i := 0; i < len(p.Changes); {
+		k := byName[p.Changes[i].Resource().Kind]
+		n := 1
+		for k.Together && n < atOnce && i+n < len(p.Changes) && p.Changes[i+n].Resource().Kind == k.Name && p.Changes[i+n].Action == p.Changes[i].Action {
+			n++
 		}
+		done, err := together(ctx, k.Handler, p.Changes[i:i+n])
+		if err != nil {
+			return &busker.ApplyError{Done: slices.Concat(p.Changes[:i], done), Err: err}
+		}
+		i += n
 	}
 	return nil
+}
+
+const atOnce = 8
+
+// together makes changes at the same time, and returns those that worked.
+func together(ctx context.Context, h Handler, changes []busker.Change) (done []busker.Change, err error) {
+	errs := make([]error, len(changes))
+	var wg sync.WaitGroup
+	for i, c := range changes {
+		wg.Go(func() {
+			if err := apply(ctx, h, c); err != nil {
+				errs[i] = fmt.Errorf("%s %s %s: %w", c.Action, c.Resource().Kind, c.Resource().Name, err)
+			}
+		})
+	}
+	wg.Wait()
+	for i, c := range changes {
+		if errs[i] == nil {
+			done = append(done, c)
+		}
+	}
+	return done, errors.Join(errs...)
 }
 
 func apply(ctx context.Context, h Handler, c busker.Change) error {
