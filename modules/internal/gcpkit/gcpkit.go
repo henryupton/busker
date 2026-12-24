@@ -52,6 +52,8 @@ func CheckLabels(labels map[string]string) error {
 		switch {
 		case k == OwnerLabel:
 			return fmt.Errorf("label %q is busker's own", k)
+		case strings.HasPrefix(k, googlePrefix):
+			return fmt.Errorf("label %q starts %s, which Google keeps for itself", k, googlePrefix)
 		case !keyPattern.MatchString(k) || !labelPattern.MatchString(labels[k]):
 			return fmt.Errorf("label %s: %q: Google Cloud only allows lower-case letters, digits, _ and - in a label, and 63 characters", k, labels[k])
 		}
@@ -62,6 +64,8 @@ func CheckLabels(labels map[string]string) error {
 const (
 	SecretStore = "gcp-secretmanager:" // starts a reference to a secret
 	OwnerLabel  = "busker-deployment"
+
+	googlePrefix = "goog-" // starts the labels that Google adds
 )
 
 // Scope is where a deployment lives.
@@ -75,14 +79,14 @@ func (s Scope) Labels(labels map[string]string) map[string]string {
 }
 
 // Unlabel checks a resource belongs to this deployment and returns its other labels. Google
-// adds some of its own, which start goog-.
+// adds some of its own.
 func (s Scope) Unlabel(kind, name string, labels map[string]string) (map[string]string, error) {
 	if labels[OwnerLabel] != s.Deployment {
 		return nil, reconcile.ErrNotOurs{Kind: kind, Name: name}
 	}
 	out := map[string]string{}
 	for k, v := range labels {
-		if k != OwnerLabel && !strings.HasPrefix(k, "goog-") {
+		if k != OwnerLabel && !strings.HasPrefix(k, googlePrefix) {
 			out[k] = v
 		}
 	}

@@ -58,7 +58,7 @@ func TestExample(t *testing.T) { check(t, "examples/basic", root+"examples/basic
 // A page's YAML blocks, each starting with its filename, have to make a working broker. The
 // README opens with a file from examples/basic, which is checked against that file instead.
 func TestYAMLInPages(t *testing.T) {
-	for _, page := range []string{"README.md", "docs/language.md"} {
+	for page, want := range map[string]int{"README.md": 4, "docs/language.md": 4, "docs/pubsub.md": 3} {
 		dir := t.TempDir()
 		n := 0
 		for _, b := range block.FindAllStringSubmatch(read(t, root+page), -1) {
@@ -82,8 +82,8 @@ func TestYAMLInPages(t *testing.T) {
 			}
 			n++
 		}
-		if n != 4 {
-			t.Errorf("%s: found %d files, want one of each kind", page, n)
+		if n != want {
+			t.Errorf("%s: found %d files, want %d", page, n, want)
 		}
 		check(t, page, dir)
 	}

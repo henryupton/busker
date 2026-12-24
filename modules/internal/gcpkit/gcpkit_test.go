@@ -28,7 +28,8 @@ func TestValidate(t *testing.T) {
 		}
 	}
 	for label, ok := range map[[2]string]bool{
-		{"team", "crm"}: true, {"team", ""}: true, {"équipe", "crm"}: true,
+		{"goog-managed-by", "x"}: false,
+		{"team", "crm"}:          true, {"team", ""}: true, {"équipe", "crm"}: true,
 		{"Team", "crm"}: false, {"team", "Payments"}: false, {"team", "a b"}: false, {"1st", "x"}: false, {"team", strings.Repeat("x", 64)}: false, {OwnerLabel, "x"}: false,
 	} {
 		if err := CheckLabels(map[string]string{label[0]: label[1]}); (err == nil) != ok {
