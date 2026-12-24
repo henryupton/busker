@@ -21,15 +21,16 @@ The YAML doesn't depend on the bus. A module turns it into working infrastructur
 
 | Bus | Status |
 |---|---|
-| Amazon EventBridge (the 2026 Custom Event Bus) | Works |
-| Google Cloud Pub/Sub, Amazon Kinesis Data Streams, Amazon MSK | [Planned](docs/design.md#delivery-order) |
+| [Amazon EventBridge](docs/eventbridge.md) (the 2026 Custom Event Bus) | Works |
+| [Amazon Kinesis Data Streams](docs/kinesis.md) | Works |
+| Google Cloud Pub/Sub, Amazon MSK | [Planned](docs/design.md#delivery-order) |
 
 ## Install
 
 Download a build for macOS or Linux from [the releases page](https://github.com/henryupton/busker/releases), or use Go 1.26 or later:
 
 ```bash
-go install github.com/henryupton/busker/cmd/busker@v0.2.0
+go install github.com/henryupton/busker/cmd/busker@v0.3.0
 ```
 
 ## A first broker
@@ -112,6 +113,8 @@ aws sqs receive-message --wait-time-seconds 20 --queue-url "$(aws sqs get-queue-
 
 The message body is `{"invoice": "inv-1", "amount": 42.5}`.
 
+To use Kinesis, change `driver` to `kinesis` and `name` to something else, then apply it again. Everything else stays the same.
+
 Remove everything busker made. The flag is needed because the bus holds events:
 
 ```bash
@@ -149,13 +152,13 @@ aws iam delete-role --role-name hello-billing
 | Page | Covers |
 |---|---|
 | [The language](docs/language.md) | Every file and field, the event format, and editor support |
-| [EventBridge](docs/eventbridge.md) | What busker creates, how services publish, permissions and limits |
+| [EventBridge](docs/eventbridge.md) and [Kinesis](docs/kinesis.md) | What busker creates on each, how services publish, permissions and limits |
 | [Writing a module](docs/modules.md) | Adding your own source, destination or bus |
 | [Design](docs/design.md) | How it works, what each bus guarantees, and what's planned |
 
 [`examples/basic`](examples/basic) has two sources, two destinations and two subscriptions.
 
-The module interfaces can change until `v0.3.0`.
+The module interfaces can change until `v1.0.0`.
 
 ## Licence
 

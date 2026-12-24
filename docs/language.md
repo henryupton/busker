@@ -36,9 +36,9 @@ bus:
 | Field | Meaning |
 |---|---|
 | `name` | Names the deployment, so it's part of each resource's name. 20 characters at most, and it doesn't need to match a filename |
-| `driver` | Required. The bus module. `eventbridge` is the one that ships today |
+| `driver` | Required. The bus module. `eventbridge` and `kinesis` ship today |
 | `retention` | Whole days the bus keeps events for replay. Defaults to `7d` |
-| `with` | The driver's own settings. See [EventBridge](eventbridge.md#settings) |
+| `with` | The driver's own settings. See [EventBridge](eventbridge.md#settings) or [Kinesis](kinesis.md#settings) |
 
 Changing `name` creates a second deployment and leaves the first one running. Run `busker destroy` before you rename it.
 
@@ -139,7 +139,9 @@ A new or re-enabled subscription starts with events published from then on. It d
 | `$.data.nothing_here` | Leaves the field out, because the path finds nothing |
 | `invoice_paid`, `5`, `true` | The literal |
 
-Paths can use letters, digits, underscores and hyphens. They can't pick an item out of a list or do any calculation. Put that logic in the service that receives the event.
+Paths can use letters, digits, underscores and hyphens. They can't do any calculation, so put that logic in the service that receives the event.
+
+A path through a list reads each item, so `$.data.lines.sku` gives a list of each line's `sku`. If only one item has it, you get that value on its own and not a list. To avoid the difference, deliver the whole list with `$.data.lines`.
 
 ### Dead letters
 
@@ -173,7 +175,7 @@ Events are [CloudEvents 1.0](https://cloudevents.io) in JSON. Any language can p
 
 Each attribute is required. `datacontenttype` is optional, and can only be `application/json`.
 
-Delivery is at least once, so a consumer can see the same event twice. How to publish depends on the bus: see [EventBridge](eventbridge.md#publishing).
+Delivery is at least once, so a consumer can see the same event twice. How to publish depends on the bus: see [EventBridge](eventbridge.md#publishing) or [Kinesis](kinesis.md#publishing).
 
 ## Editor support
 

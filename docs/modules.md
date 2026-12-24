@@ -8,7 +8,7 @@ A module is a Go package that registers a driver. You compile it into your own `
 | Destination | Where do events go, and how do they get in? | `busker.DestinationModule` |
 | Bus | How do events move, and what infrastructure does that take? | `busker.BusModule` |
 
-The interfaces can change until `v0.3.0`.
+The interfaces can change until `v1.0.0`.
 
 ## A destination
 
@@ -57,7 +57,16 @@ destination:
     service: orders
 ```
 
-`Port` says which protocol the address speaks. The bus must accept it: EventBridge takes `http` and `aws-sqs`.
+`Port` says which protocol the address speaks. The bus must accept it, and the built-in ones take `http` and `aws-sqs`.
+
+Kinesis delivers with [busker's own worker](kinesis.md#the-worker), so you can add ports to it. Register a `busker.Sender` that knows how to send to one:
+
+```go
+// modules/destination/awssqs/send.go
+func init() { busker.RegisterSender("aws-sqs", sender{}) }
+```
+
+`busker.RegisterSecretStore` adds somewhere else to read secrets from in the same way. EventBridge does its own delivery, so neither works there.
 
 A destination that also creates infrastructure can implement `busker.Provisioner`, as a bus does.
 
@@ -81,7 +90,7 @@ If your module is in another package, import it here for its side effects, as th
 
 ```bash
 go mod init example.com/mybusker
-go get github.com/henryupton/busker@v0.2.0
+go get github.com/henryupton/busker@v0.3.0
 go build -o busker .
 ```
 
@@ -98,7 +107,7 @@ go build -o busker .
 
 ## A source
 
-A source module returns a `busker.Principal`. `Kind` names the type of identity, and the bus must accept it: EventBridge takes `aws-iam`. `ID` is the identity itself, such as a role's ARN.
+A source module returns a `busker.Principal`. `Kind` names the type of identity, and the bus must accept it: the built-in ones take `aws-iam`. `ID` is the identity itself, such as a role's ARN.
 
 ## A bus
 
@@ -133,6 +142,17 @@ busker splits a plan and calls `Apply` once for what to create and update, and o
 - **`Fixed`:** list the fields the cloud can't change in place. The plan shows a replacement when one changes.
 - **`HoldsData`:** set it on anything that holds events. busker won't delete it without `--allow-data-loss`.
 - **`reconcile.Settle`:** call it after an apply. It waits until each `List` shows the changes, because cloud lists can be a minute behind.
+
+### Delivering events
+
+If the service behind the bus can deliver to a destination, map a payload, retry and dead-letter, use that, as the EventBridge module does. If it can't, implement `busker.Consumer` and run `busker worker` somewhere that can read the bus:
+
+- Your `Consume` method reads events and passes each one to `deliver`, which maps it, sends it and retries it.
+- A `*busker.DeliveryError` means the event has used up its attempts, so write it to a dead-letter queue. Any other error means there wasn't time to finish, so the event has to be read again.
+- `Broker.Worker` is the build of busker to deploy. Its `Version` is there for `Plan`, so you can tell when it's changed, and its `Path` for `Apply`.
+- `Route.LongestDelivery` is how long an event can take to use up its attempts. Don't start one without that much time left.
+
+The [Kinesis module](../modules/bus/kinesis/consume.go) does this on AWS Lambda.
 
 ### Testing a bus
 
