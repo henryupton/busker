@@ -36,9 +36,9 @@ bus:
 | Field | Meaning |
 |---|---|
 | `name` | Names the deployment, so it's part of each resource's name. 20 characters at most, and it doesn't need to match a filename |
-| `driver` | Required. The bus module. `eventbridge`, `kinesis` and `pubsub` ship today |
+| `driver` | Required. The bus module. `eventbridge`, `kinesis`, `pubsub` and `msk` ship today |
 | `retention` | Whole days the bus keeps events for replay. Defaults to `7d` |
-| `with` | The driver's own settings. See [EventBridge](eventbridge.md#settings), [Kinesis](kinesis.md#settings) or [Pub/Sub](pubsub.md#settings) |
+| `with` | The driver's own settings. See [EventBridge](eventbridge.md#settings), [Kinesis](kinesis.md#settings), [Pub/Sub](pubsub.md#settings) or [MSK](msk.md#settings) |
 
 Changing `name` creates a second deployment and leaves the first one running. Run `busker destroy` before you rename it.
 
@@ -177,7 +177,7 @@ Events are [CloudEvents 1.0](https://cloudevents.io) in JSON. Any language can p
 
 Each attribute is required. `datacontenttype` is optional, and can only be `application/json`.
 
-Delivery is at least once, so a consumer can see the same event twice. How to publish depends on the bus: see [EventBridge](eventbridge.md#publishing), [Kinesis](kinesis.md#publishing) or [Pub/Sub](pubsub.md#publishing).
+Delivery is at least once, so a consumer can see the same event twice. How to publish depends on the bus: see [EventBridge](eventbridge.md#publishing), [Kinesis](kinesis.md#publishing), [Pub/Sub](pubsub.md#publishing) or [MSK](msk.md#publishing).
 
 ## Editor support
 

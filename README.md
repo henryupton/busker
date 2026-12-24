@@ -24,14 +24,14 @@ The YAML doesn't depend on the bus. A module turns it into working infrastructur
 | [Amazon EventBridge](docs/eventbridge.md) (the 2026 Custom Event Bus) | Works |
 | [Amazon Kinesis Data Streams](docs/kinesis.md) | Works |
 | [Google Cloud Pub/Sub](docs/pubsub.md) | Works |
-| Amazon MSK | [Planned](docs/design.md#delivery-order) |
+| [Amazon MSK](docs/msk.md) (Kafka) | Works |
 
 ## Install
 
 Download a build for macOS or Linux from [the releases page](https://github.com/henryupton/busker/releases), or use Go 1.26 or later:
 
 ```bash
-go install github.com/henryupton/busker/cmd/busker@v0.4.0
+go install github.com/henryupton/busker/cmd/busker@v0.5.0
 ```
 
 ## A first broker
@@ -153,7 +153,7 @@ aws iam delete-role --role-name hello-billing
 | Page | Covers |
 |---|---|
 | [The language](docs/language.md) | Every file and field, the event format, and editor support |
-| [EventBridge](docs/eventbridge.md), [Kinesis](docs/kinesis.md) and [Pub/Sub](docs/pubsub.md) | What busker creates on each, how services publish, permissions and limits |
+| [EventBridge](docs/eventbridge.md), [Kinesis](docs/kinesis.md), [Pub/Sub](docs/pubsub.md) and [MSK](docs/msk.md) | What busker creates on each, how services publish, permissions and limits |
 | [Writing a module](docs/modules.md) | Adding your own source, destination or bus |
 | [Design](docs/design.md) | How it works, what each bus guarantees, and what's planned |
 

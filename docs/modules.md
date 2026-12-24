@@ -59,7 +59,7 @@ destination:
 
 `Port` says which protocol the address speaks. The bus must accept it, and the built-in ones take `http`. Those on AWS take `aws-sqs` too.
 
-Kinesis and Pub/Sub deliver with [busker's own worker](kinesis.md#the-worker), so you can add ports to them. Register a `busker.Sender` that knows how to send to one:
+Kinesis, Pub/Sub and MSK deliver with [busker's own worker](kinesis.md#the-worker), so you can add ports to them. Register a `busker.Sender` that knows how to send to one:
 
 ```go
 // modules/destination/awssqs/send.go
@@ -90,7 +90,7 @@ If your module is in another package, import it here for its side effects, as th
 
 ```bash
 go mod init example.com/mybusker
-go get github.com/henryupton/busker@v0.4.0
+go get github.com/henryupton/busker@v0.5.0
 go build -o busker .
 ```
 
