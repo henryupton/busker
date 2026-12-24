@@ -38,6 +38,9 @@ type Harness interface {
 
 	// DeadLetters returns every event a route has given up on so far.
 	DeadLetters(ctx context.Context, route string) ([]DeadLetter, error)
+
+	// Timing says how long the bus needs. The zero value suits one that delivers in seconds.
+	Timing() Timing
 }
 
 type DeadLetter struct {
@@ -45,7 +48,7 @@ type DeadLetter struct {
 	Attempts int
 }
 
-// Timing says how long to wait. The zero value suits a cloud.
+// Timing says how long to wait.
 type Timing struct {
 	Arrive time.Duration // for something that should happen
 	Quiet  time.Duration // before deciding something hasn't happened
@@ -59,7 +62,7 @@ type Result struct {
 
 // Run fails the test for each promise the bus breaks.
 func Run(t *testing.T, h Harness) {
-	for _, r := range Check(context.Background(), h, Timing{}, t.Logf) {
+	for _, r := range Check(context.Background(), h, t.Logf) {
 		t.Run(r.Name, func(t *testing.T) {
 			if r.Err != nil {
 				t.Error(r.Err)
@@ -81,7 +84,8 @@ type suite struct {
 }
 
 // Check deploys, runs every check, and destroys the deployment again.
-func Check(ctx context.Context, h Harness, timing Timing, log func(string, ...any)) []Result {
+func Check(ctx context.Context, h Harness, log func(string, ...any)) []Result {
+	timing := h.Timing()
 	if timing == (Timing{}) {
 		timing = Timing{Arrive: 90 * time.Second, Quiet: 20 * time.Second, Poll: time.Second}
 	}
@@ -128,7 +132,7 @@ func (s *suite) routes() []busker.Route {
 		{Name: "from-beta", Enabled: true, Sources: []string{"beta"}, Types: []string{"made"}, Destination: to("hook"), Attempts: 5},
 		{Name: "mapped", Enabled: true, Sources: alpha, Types: []string{"sold"}, Destination: to("hook"), Attempts: 5, Payload: map[string]any{
 			"id": "$.id", "email": "$.data.customer.email", "ref": "$.data.customer-ref", "tags": "$.data.tags", "price": "$.data.price", "big": "$.data.big",
-			"missing": "$.data.nope.nothing", "kind": "sale", "percent": "100%}", "count": 5, "flag": true,
+			"skus": "$.data.lines.sku", "sizes": "$.data.lines.sizes", "only_sku": "$.data.single.sku", "missing": "$.data.nope.nothing", "kind": "sale", "percent": "100%}", "count": 5, "flag": true,
 		}},
 		{Name: "refused", Enabled: true, Sources: alpha, Types: []string{"made"}, Destination: to("broken"), Attempts: 3},
 		{Name: "in-order", Enabled: true, Sources: alpha, Types: []string{"step"}, Destination: to("ledger"), Attempts: 5, Ordered: s.can("ordering")},
@@ -156,6 +160,7 @@ func (s *suite) first(ctx context.Context) {
 	whole := event("alpha", "made", "whole-1", "thing-1", map[string]any{"n": 1.5, "text": "café & <b>", "list": []int{1}})
 	sold := event("alpha", "sold", "sold-1", "thing-1", map[string]any{
 		"customer": map[string]any{"email": "a@example.com"}, "customer-ref": "c-1", "tags": []string{"only"}, "price": 12.5, "big": big,
+		"lines": []any{map[string]any{"sku": "a", "sizes": []int{1, 2}}, map[string]any{"sku": "b", "sizes": []int{3}}}, "single": []any{map[string]any{"sku": "c"}},
 	})
 	s.check("publishes", func() error {
 		for _, e := range []busker.Event{
@@ -191,6 +196,7 @@ func (s *suite) first(ctx context.Context) {
 	s.check("maps the payload", func() error {
 		return s.arrives(ctx, "hook", map[string]any{
 			"id": "sold-1", "email": "a@example.com", "ref": "c-1", "tags": []string{"only"}, "price": 12.5, "big": big,
+			"skus": []string{"a", "b"}, "sizes": []int{1, 2, 3}, "only_sku": "c", // a path through a list reads each item
 			"kind": "sale", "percent": "100%}", "count": 5, "flag": true,
 		})
 	})

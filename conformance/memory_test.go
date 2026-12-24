@@ -6,12 +6,12 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/internal/deliver"
 )
 
 // memory is a bus that lives in this process. Each fault breaks one promise, to prove that
@@ -34,7 +34,7 @@ func (m *memory) Broker() busker.Broker {
 		b.Sources = append(b.Sources, busker.Source{Name: name, Enabled: true, Events: Types})
 	}
 	for _, name := range []string{"hook", "ledger", "broken"} {
-		b.Destinations = append(b.Destinations, busker.Destination{Name: name, Enabled: true})
+		b.Destinations = append(b.Destinations, busker.Destination{Name: name, Enabled: true, Endpoint: busker.Endpoint{Port: "memory"}})
 	}
 	return b
 }
@@ -119,7 +119,7 @@ func (m *memory) deliver(e busker.Event, envelope string) {
 			}
 			continue
 		}
-		body := apply(r.Payload, e, m.fault == "rounds numbers")
+		body := apply(r, e, m.fault == "rounds numbers")
 		to := r.Destination.Name
 		if m.fault == "out of order" && r.Ordered && len(m.received[to]) > 0 {
 			m.received[to] = slices.Insert(m.received[to], len(m.received[to])-1, body)
@@ -132,35 +132,40 @@ func (m *memory) deliver(e busker.Event, envelope string) {
 	}
 }
 
-func apply(payload map[string]any, e busker.Event, lossy bool) json.RawMessage {
-	whole, _ := json.Marshal(e)
-	if payload == nil {
-		return whole
+// apply maps with the code that a real worker uses.
+func apply(r busker.Route, e busker.Event, lossy bool) json.RawMessage {
+	raw, _ := json.Marshal(e)
+	d, err := deliver.New([]busker.Route{r})
+	if err != nil {
+		panic(err)
 	}
-	root, _ := decode(whole)
-	out := map[string]any{}
-	for name, v := range payload {
-		path, ok := v.(string)
-		if !ok || !strings.HasPrefix(path, "$.") {
-			out[name] = v
-			continue
-		}
-		at, found := root, true
-		for _, part := range strings.Split(path[2:], ".") {
-			object, _ := at.(map[string]any)
-			if at, found = object[part]; !found {
-				break
-			}
-		}
-		if n, ok := at.(json.Number); ok && lossy {
-			at, _ = n.Float64()
-		}
-		if found {
-			out[name] = at
-		}
+	var c caught
+	if err := d.Deliver(context.WithValue(context.Background(), caughtKey{}, &c), r.Name, raw); err != nil {
+		panic(err)
 	}
-	raw, _ := json.Marshal(out)
-	return raw
+	if lossy {
+		var rounded map[string]any
+		_ = json.Unmarshal(c.body, &rounded)
+		c.body, _ = json.Marshal(rounded)
+	}
+	return c.body
+}
+
+type (
+	caught    struct{ body []byte }
+	caughtKey struct{}
+	catcher   struct{}
+)
+
+func init() { busker.RegisterSender("memory", catcher{}) }
+
+func (catcher) Send(ctx context.Context, _ busker.Endpoint, _ string, m busker.Message) error {
+	ctx.Value(caughtKey{}).(*caught).body = m.Body
+	return nil
+}
+
+func (m *memory) Timing() Timing {
+	return Timing{Arrive: 100 * time.Millisecond, Quiet: 10 * time.Millisecond, Poll: 5 * time.Millisecond}
 }
 
 func (m *memory) Received(_ context.Context, destination string) ([]json.RawMessage, error) {
@@ -195,9 +200,8 @@ func TestSuite(t *testing.T) {
 		t.Run(fault, func(t *testing.T) {
 			t.Parallel()
 			m := &memory{fault: fault, received: map[string][]json.RawMessage{}, dead: map[string][]DeadLetter{}}
-			timing := Timing{Arrive: 100 * time.Millisecond, Quiet: 10 * time.Millisecond, Poll: 5 * time.Millisecond}
 			var failed []string
-			for _, r := range Check(context.Background(), m, timing, func(string, ...any) {}) {
+			for _, r := range Check(context.Background(), m, func(string, ...any) {}) {
 				if r.Err != nil {
 					failed = append(failed, r.Name)
 				}

@@ -160,6 +160,8 @@ func (s *Sink) Broker() busker.Broker {
 	return b
 }
 
+func (s *Sink) Timing() conformance.Timing { return conformance.Timing{} }
+
 // As returns credentials for one of the sources.
 func (s *Sink) As(source string) aws.Config {
 	cfg, ok := s.configs[source]
