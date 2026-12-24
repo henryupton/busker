@@ -25,7 +25,7 @@ import (
 // These tests create real resources and delete them again. awstest says what they need.
 func setUp(t *testing.T) (*awstest.Fixture, Bus) {
 	t.Helper()
-	f := awstest.New(t, "kinesis")
+	f := awstest.New(t, "kinesis", nil)
 	return f, Bus{connect: func(ctx context.Context, b busker.Broker) (*session, error) {
 		return newSession(ctx, b, f.Config, f.IAMConfig)
 	}}

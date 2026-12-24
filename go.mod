@@ -10,6 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/eventbridge v1.57.3
 	github.com/aws/aws-sdk-go-v2/service/eventbridgev2 v1.3.4
 	github.com/aws/aws-sdk-go-v2/service/iam v1.72.3
+	github.com/aws/aws-sdk-go-v2/service/kafka v1.68.3
 	github.com/aws/aws-sdk-go-v2/service/kinesis v1.60.3
 	github.com/aws/aws-sdk-go-v2/service/lambda v1.122.2
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.3
@@ -19,6 +20,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2
 	github.com/invopop/jsonschema v0.14.0
 	github.com/spf13/cobra v1.10.2
+	github.com/twmb/franz-go v1.22.5
 	golang.org/x/crypto/x509roots/fallback v0.0.0-20261222204925-9fdfd382df7f
 	google.golang.org/api v0.319.0
 )
@@ -48,8 +50,11 @@ require (
 	github.com/googleapis/enterprise-certificate-proxy v0.3.26 // indirect
 	github.com/googleapis/gax-go/v2 v2.27.1 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
+	github.com/pierrec/lz4/v4 v4.1.34 // indirect
 	github.com/spf13/pflag v1.0.9 // indirect
+	github.com/twmb/franz-go/pkg/kmsg v1.15.3 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.72.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0 // indirect

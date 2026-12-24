@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -50,10 +51,13 @@ type Fixture struct {
 	Token       string // the secret's value
 }
 
-func New(t *testing.T, driver string) *Fixture {
+// New takes any settings that go under with: besides the Region and the account.
+func New(t *testing.T, driver string, settings map[string]string) *Fixture {
 	t.Helper()
 	f := connect(t)
-	with, err := json.Marshal(map[string]string{"region": f.Region, "account_id": f.Account})
+	all := map[string]string{"region": f.Region, "account_id": f.Account}
+	maps.Copy(all, settings)
+	with, err := json.Marshal(all)
 	if err != nil {
 		t.Fatal(err)
 	}

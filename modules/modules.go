@@ -4,6 +4,7 @@ package modules
 import (
 	_ "github.com/henryupton/busker/modules/bus/eventbridge"
 	_ "github.com/henryupton/busker/modules/bus/kinesis"
+	_ "github.com/henryupton/busker/modules/bus/msk"
 	_ "github.com/henryupton/busker/modules/bus/pubsub"
 	_ "github.com/henryupton/busker/modules/destination/awssqs"
 	_ "github.com/henryupton/busker/modules/destination/http"

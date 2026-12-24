@@ -1,0 +1,282 @@
+[
+  {
+    "kind": "topic",
+    "name": "busker-prod--billing",
+    "spec": {
+      "drift": "",
+      "partitions": 6,
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "topic",
+    "name": "busker-prod--refunds",
+    "spec": {
+      "drift": "",
+      "partitions": 6,
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "topic",
+    "name": "busker-prod--old",
+    "spec": {
+      "drift": "",
+      "partitions": 6,
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "topic",
+    "name": "busker-prod--worker--dead",
+    "spec": {
+      "drift": "",
+      "partitions": 1,
+      "retention_days": 14
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "publish-policy",
+    "name": "busker-prod--publish--billing",
+    "spec": {
+      "bus": "arn:aws:kafka:ap-southeast-2:111111111111:cluster/events/0123abcd-01",
+      "drift": "",
+      "role": "arn:aws:iam::111111111111:role/billing",
+      "sources": [
+        "busker-prod--billing",
+        "busker-prod--refunds"
+      ]
+    }
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--crm-invoice-paid--dead",
+    "spec": {
+      "drift": "",
+      "fifo": false,
+      "labels": {
+        "owner": "lifecycle"
+      }
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--ledger-all--dead",
+    "spec": {
+      "drift": "",
+      "fifo": false,
+      "labels": null
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--paused--dead",
+    "spec": {
+      "drift": "",
+      "fifo": false,
+      "labels": null
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "log-group",
+    "name": "/aws/lambda/busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "team": "platform"
+      }
+    }
+  },
+  {
+    "kind": "worker-role",
+    "name": "busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "reads": [
+        {
+          "Action": [
+            "kafka-cluster:Connect",
+            "kafka:DescribeClusterV2"
+          ],
+          "Effect": "Allow",
+          "Resource": "arn:aws:kafka:ap-southeast-2:111111111111:cluster/events/0123abcd-01",
+          "Sid": "Connect"
+        },
+        {
+          "Action": [
+            "kafka-cluster:DescribeTopic",
+            "kafka-cluster:ReadData"
+          ],
+          "Effect": "Allow",
+          "Resource": "arn:aws:kafka:ap-southeast-2:111111111111:topic/events/0123abcd-01/busker-prod--*",
+          "Sid": "Read"
+        },
+        {
+          "Action": [
+            "kafka-cluster:AlterGroup",
+            "kafka-cluster:DescribeGroup"
+          ],
+          "Effect": "Allow",
+          "Resource": "arn:aws:kafka:ap-southeast-2:111111111111:group/events/0123abcd-01/busker-prod--*",
+          "Sid": "KeepPlace"
+        },
+        {
+          "Action": [
+            "kafka-cluster:WriteData"
+          ],
+          "Effect": "Allow",
+          "Resource": "arn:aws:kafka:ap-southeast-2:111111111111:topic/events/0123abcd-01/busker-prod--worker--dead",
+          "Sid": "GiveUp"
+        },
+        {
+          "Action": [
+            "kafka:GetBootstrapBrokers",
+            "ec2:CreateNetworkInterface",
+            "ec2:DeleteNetworkInterface",
+            "ec2:DescribeNetworkInterfaces",
+            "ec2:DescribeSecurityGroups",
+            "ec2:DescribeSubnets",
+            "ec2:DescribeVpcs"
+          ],
+          "Effect": "Allow",
+          "Resource": "*",
+          "Sid": "Reach"
+        }
+      ]
+    }
+  },
+  {
+    "kind": "worker-access",
+    "name": "access-39e87bf5",
+    "spec": {
+      "queues": [
+        "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo"
+      ],
+      "secrets": [
+        "crm/api-key"
+      ]
+    }
+  },
+  {
+    "kind": "function",
+    "name": "busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "team": "platform"
+      },
+      "routes": {
+        "crm-invoice-paid": {
+          "attempts": 5,
+          "destination": {
+            "driver": "http",
+            "enabled": true,
+            "endpoint": {
+              "address": "https://crm.example.com/events",
+              "auth_header": "Api-Key",
+              "port": "http",
+              "secret": "aws-secretsmanager:crm/api-key"
+            },
+            "name": "crm"
+          },
+          "enabled": true,
+          "name": "crm-invoice-paid",
+          "ordered": false,
+          "payload": {
+            "email": "$.data.customer.email",
+            "event_name": "invoice_paid"
+          },
+          "sources": [
+            "billing"
+          ],
+          "types": null
+        },
+        "ledger-all": {
+          "attempts": 5,
+          "destination": {
+            "driver": "aws-sqs",
+            "enabled": true,
+            "endpoint": {
+              "address": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
+              "port": "aws-sqs"
+            },
+            "name": "ledger"
+          },
+          "enabled": true,
+          "name": "ledger-all",
+          "ordered": true,
+          "sources": [
+            "billing",
+            "refunds"
+          ],
+          "types": null
+        }
+      },
+      "with": {
+        "account_id": "111111111111",
+        "cluster_arn": "arn:aws:kafka:ap-southeast-2:111111111111:cluster/events/0123abcd-01",
+        "region": "ap-southeast-2"
+      },
+      "worker": "0.5.0"
+    }
+  },
+  {
+    "kind": "alias",
+    "name": "busker-prod--crm-invoice-paid",
+    "spec": {
+      "drift": ""
+    }
+  },
+  {
+    "kind": "alias",
+    "name": "busker-prod--ledger-all",
+    "spec": {
+      "drift": ""
+    }
+  },
+  {
+    "kind": "mapping",
+    "name": "busker-prod--crm-invoice-paid--billing",
+    "spec": {
+      "alias": "busker-prod--crm-invoice-paid",
+      "drift": "",
+      "pollers": 6,
+      "source": "billing",
+      "topic": "busker-prod--billing",
+      "types": [
+        "invoice_paid"
+      ]
+    }
+  },
+  {
+    "kind": "mapping",
+    "name": "busker-prod--ledger-all--billing",
+    "spec": {
+      "alias": "busker-prod--ledger-all",
+      "drift": "",
+      "pollers": 6,
+      "source": "billing",
+      "topic": "busker-prod--billing",
+      "types": null
+    }
+  },
+  {
+    "kind": "mapping",
+    "name": "busker-prod--ledger-all--refunds",
+    "spec": {
+      "alias": "busker-prod--ledger-all",
+      "drift": "",
+      "pollers": 6,
+      "source": "refunds",
+      "topic": "busker-prod--refunds",
+      "types": null
+    }
+  }
+]
