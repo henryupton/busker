@@ -29,8 +29,7 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 	bus.HoldsData = true
 	out := []busker.Resource{bus}
 	for _, role := range slices.Sorted(maps.Keys(local)) {
-		name := busker.Name(dep, 128, "publish", awskit.LastPart(role))
-		out = append(out, kit.Resource("publish-policy", name, publishPolicySpec{Role: role, Bus: busName, Sources: local[role]}))
+		out = append(out, kit.Resource("publish-policy", awskit.PublishPolicyName(dep, role), awskit.PublishPolicySpec{Role: role, Bus: busName, Sources: local[role]}))
 	}
 
 	var queues, connections, endpoints, roles, subscribers []busker.Resource

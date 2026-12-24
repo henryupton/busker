@@ -102,13 +102,13 @@ func TestDeliveryRoleReadsBack(t *testing.T) {
 }
 
 func TestPublishPolicyReadsBack(t *testing.T) {
-	s := offline()
-	doc := awskit.ReadDocument(publishDocument(s.busPattern("busker-prod--bus"), []string{"billing", "shop"}))
-	if got := sourcesIn(doc[0]); !reflect.DeepEqual(got, []string{"billing", "shop"}) {
-		t.Errorf("sources: %v", got)
+	doc := offline().publishDocument("busker-prod--bus", []string{"billing", "shop"})
+	bus, sources := readPublishDocument(awskit.ReadDocument(doc))
+	if bus != "busker-prod--bus" || !reflect.DeepEqual(sources, []string{"billing", "shop"}) {
+		t.Errorf("got %s, %v", bus, sources)
 	}
-	if got := busInPattern(doc[0]); got != "busker-prod--bus" {
-		t.Errorf("bus: %s", got)
+	if bus, sources := readPublishDocument(nil); bus != "" || sources != nil {
+		t.Errorf("an empty policy read as %s, %v", bus, sources)
 	}
 }
 

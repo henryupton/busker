@@ -12,12 +12,6 @@ type (
 		Labels        map[string]string   `json:"labels"`
 		Drift         string              `json:"drift"`
 	}
-	publishPolicySpec struct {
-		Role    string   `json:"role"`
-		Bus     string   `json:"bus"`
-		Sources []string `json:"sources"`
-		Drift   string   `json:"drift"`
-	}
 	connectionSpec struct {
 		Header        string `json:"header"`
 		Secret        string `json:"secret"`

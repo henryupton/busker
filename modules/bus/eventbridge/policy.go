@@ -3,6 +3,7 @@ package eventbridge
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/henryupton/busker/modules/internal/awskit"
 )
@@ -13,13 +14,28 @@ func onlySources(sources []string) map[string]map[string]any {
 	return map[string]map[string]any{"StringEquals": {sourceKey: sources}}
 }
 
-// publishDocument lets a role publish as its own sources. Finding the bus needs a list
-// permission, because the bus's ARN has a generated ID.
-func publishDocument(busPattern string, sources []string) string {
+// publishPolicies lets each role publish as its own sources.
+func (s *session) publishPolicies() awskit.PublishPolicyHandler {
+	return awskit.PublishPolicyHandler{Scope: s.Scope, IAM: s.iam, Document: s.publishDocument, Read: readPublishDocument}
+}
+
+// publishDocument needs a list permission too, because finding the bus means looking up the
+// generated ID in its ARN.
+func (s *session) publishDocument(bus string, sources []string) string {
 	return awskit.Document(
-		awskit.Statement{Sid: "Publish", Effect: "Allow", Action: "events:PutRawEvents", Resource: busPattern, Condition: onlySources(sources)},
+		awskit.Statement{Sid: "Publish", Effect: "Allow", Action: "events:PutRawEvents", Resource: s.ARN("events", "event-busv2/"+bus+"/*"), Condition: onlySources(sources)},
 		awskit.Statement{Sid: "FindTheBus", Effect: "Allow", Action: "events:ListEventBuses", Resource: "*"},
 	)
+}
+
+// readPublishDocument undoes publishDocument.
+func readPublishDocument(doc []awskit.Statement) (bus string, sources []string) {
+	if len(doc) == 0 {
+		return "", nil
+	}
+	pattern, _ := doc[0].Resource.(string)
+	_, rest, _ := strings.Cut(pattern, "event-busv2/")
+	return strings.TrimSuffix(rest, "/*"), sourcesIn(doc[0])
 }
 
 // busDocument lets roles in other accounts publish as their own sources.

@@ -70,7 +70,7 @@ func (s *session) deadLetterQueues() awskit.QueueHandler {
 func (s *session) kinds() []reconcile.Kind {
 	return []reconcile.Kind{
 		{Name: "bus", Handler: busHandler{s}},
-		{Name: "publish-policy", Handler: publishPolicyHandler{s}},
+		{Name: "publish-policy", Handler: s.publishPolicies()},
 		{Name: "queue", Handler: s.deadLetterQueues()},
 		{Name: "connection", Handler: connectionHandler{s}},
 		{Name: "api-destination", Handler: apiDestinationHandler{s}},
