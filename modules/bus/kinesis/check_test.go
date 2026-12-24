@@ -23,6 +23,8 @@ func TestCheck(t *testing.T) {
 			`subscription "ledger-all": destination "ledger" is a FIFO queue, so set ordered: true`},
 		{"unknown secret store", func(b *busker.Broker) { b.Routes[0].Destination.Endpoint.Secret = "vault:crm" },
 			`subscription "crm-invoice-paid": destination "crm": secret store "vault" isn't built into this busker`},
+		{"a secret in Google Cloud", func(b *busker.Broker) { b.Routes[0].Destination.Endpoint.Secret = "gcp-secretmanager:crm" },
+			`subscription "crm-invoice-paid": destination "crm": the worker runs in AWS, so it can't read a secret from Google Cloud`},
 		{"another account without a key", func(b *busker.Broker) {
 			b.Bus.With = json.RawMessage(`{"region":"ap-southeast-2","account_id":"111111111111"}`)
 		},

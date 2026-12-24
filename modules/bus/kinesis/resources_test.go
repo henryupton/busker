@@ -11,6 +11,7 @@ import (
 	_ "github.com/henryupton/busker/modules/destination/awssqs"
 	_ "github.com/henryupton/busker/modules/destination/http"
 	_ "github.com/henryupton/busker/modules/secret/awssecretsmanager"
+	_ "github.com/henryupton/busker/modules/secret/gcpsecretmanager"
 )
 
 var update = flag.Bool("update", false, "rewrite the saved expected output")

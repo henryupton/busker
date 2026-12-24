@@ -64,6 +64,8 @@ func checkRoute(r busker.Route) error {
 	if store, _, _ := strings.Cut(r.Destination.Endpoint.Secret, ":"); store != "" {
 		if _, ok := busker.LookupSecretStore(store); !ok {
 			errs = append(errs, fmt.Errorf("destination %q: secret store %q isn't built into this busker", r.Destination.Name, store))
+		} else if store == "gcp-secretmanager" {
+			errs = append(errs, fmt.Errorf("destination %q: the worker runs in AWS, so it can't read a secret from Google Cloud", r.Destination.Name))
 		}
 	}
 	return errors.Join(errs...)
