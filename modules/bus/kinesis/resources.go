@@ -11,6 +11,7 @@ import (
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/internal/worker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // A spec is what busker compares for one kind of resource. resources builds what should
@@ -95,12 +96,12 @@ func resources(b busker.Broker) ([]busker.Resource, error) {
 		if s.Enabled {
 			spec.Publisher = s.Principal.ID
 		}
-		stream := awskit.Resource("stream", streamName(dep, s.Name), spec)
+		stream := kit.Resource("stream", streamName(dep, s.Name), spec)
 		stream.HoldsData = true
 		streams = append(streams, stream)
 	}
 	for _, r := range b.Routes {
-		queue := awskit.Resource("queue", deadLetterName(dep, r.Name), awskit.QueueSpec{Labels: r.Labels})
+		queue := kit.Resource("queue", deadLetterName(dep, r.Name), awskit.QueueSpec{Labels: r.Labels})
 		queue.HoldsData = true
 		queues = append(queues, queue)
 		if !r.Enabled {
@@ -109,8 +110,8 @@ func resources(b busker.Broker) ([]busker.Resource, error) {
 		for _, source := range r.Sources {
 			stream, consumer := streamName(dep, source), consumerName(dep, r.Name)
 			name := pairName(dep, consumer, stream)
-			consumers = append(consumers, awskit.Resource("consumer", name, consumerSpec{Stream: stream, Consumer: consumer, Labels: r.Labels}))
-			mappings = append(mappings, awskit.Resource("mapping", name, mappingSpec{Stream: stream, Consumer: consumer, Source: source, Types: r.Types}))
+			consumers = append(consumers, kit.Resource("consumer", name, consumerSpec{Stream: stream, Consumer: consumer, Labels: r.Labels}))
+			mappings = append(mappings, kit.Resource("mapping", name, mappingSpec{Stream: stream, Consumer: consumer, Source: source, Types: r.Types}))
 		}
 	}
 	return slices.Concat(streams, queues, workerResources(b, c), consumers, mappings), nil
@@ -124,8 +125,8 @@ func workerResources(b busker.Broker, c Config) []busker.Resource {
 	}
 	name := functionName(dep)
 	out := []busker.Resource{
-		awskit.Resource("log-group", logGroupName(dep), logGroupSpec{Labels: b.Bus.Labels}),
-		awskit.Resource("worker-role", name, workerRoleSpec{Key: c.KMSKeyARN}),
+		kit.Resource("log-group", logGroupName(dep), logGroupSpec{Labels: b.Bus.Labels}),
+		kit.Resource("worker-role", name, workerRoleSpec{Key: c.KMSKeyARN}),
 	}
 	var access workerAccessSpec
 	routes := map[string]busker.Route{}
@@ -141,9 +142,9 @@ func workerResources(b busker.Broker, c Config) []busker.Resource {
 	}
 	access.Queues, access.Secrets = distinct(access.Queues), distinct(access.Secrets)
 	if len(access.Queues)+len(access.Secrets) > 0 {
-		out = append(out, awskit.Resource("worker-access", accessName(access), access))
+		out = append(out, kit.Resource("worker-access", accessName(access), access))
 	}
-	return append(out, awskit.Resource("function", name, functionSpec{Worker: b.Worker.Version, With: settings.Bus.With, Routes: routes, Labels: b.Bus.Labels}))
+	return append(out, kit.Resource("function", name, functionSpec{Worker: b.Worker.Version, With: settings.Bus.With, Routes: routes, Labels: b.Bus.Labels}))
 }
 
 func distinct(items []string) []string { return slices.Compact(slices.Sorted(slices.Values(items))) }

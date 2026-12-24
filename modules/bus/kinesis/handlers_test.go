@@ -16,6 +16,7 @@ import (
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/internal/worker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 	"github.com/henryupton/busker/reconcile"
 )
 
@@ -51,7 +52,7 @@ func TestMappingReadsBack(t *testing.T) {
 	h := mappingHandler{offline()}
 	mappings := ofKind(t, "mapping")
 	for _, r := range mappings {
-		spec, err := awskit.SpecOf[mappingSpec](r)
+		spec, err := kit.SpecOf[mappingSpec](r)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +60,7 @@ func TestMappingReadsBack(t *testing.T) {
 			t.Errorf("%s: %+v", r.Name, plan.Changes[0])
 		}
 	}
-	spec, err := awskit.SpecOf[mappingSpec](mappings[0])
+	spec, err := kit.SpecOf[mappingSpec](mappings[0])
 	if err != nil {
 		t.Fatal(err)
 	}

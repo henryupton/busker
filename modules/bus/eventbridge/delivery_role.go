@@ -11,6 +11,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // deliveryRoleHandler manages the roles EventBridge uses to deliver.
@@ -28,7 +29,7 @@ func (h deliveryRoleHandler) List(ctx context.Context, _ string) ([]busker.Resou
 		}
 		found = append(found, page.Roles...)
 	}
-	return awskit.Each(ctx, found, h.describe)
+	return kit.Each(ctx, found, h.describe)
 }
 
 func (h deliveryRoleHandler) describe(ctx context.Context, r types.Role) (*busker.Resource, error) {
@@ -54,11 +55,11 @@ func (h deliveryRoleHandler) describe(ctx context.Context, r types.Role) (*buske
 		}
 	}
 	spec := h.parse(doc)
-	spec.Drift = awskit.Drift(map[string]bool{
+	spec.Drift = kit.Drift(map[string]bool{
 		"permissions": awskit.SameJSON(doc, h.document(spec)),
 		"trust":       awskit.SameJSON(trust, trustDocument),
 	})
-	out := awskit.Resource("delivery-role", *r.RoleName, spec)
+	out := kit.Resource("delivery-role", *r.RoleName, spec)
 	return &out, nil
 }
 
@@ -107,7 +108,7 @@ func (h deliveryRoleHandler) Update(ctx context.Context, _, desired busker.Resou
 const iamDelay = 15 * time.Second
 
 func (h deliveryRoleHandler) put(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[deliveryRoleSpec](desired)
+	spec, err := kit.SpecOf[deliveryRoleSpec](desired)
 	if err != nil {
 		return err
 	}

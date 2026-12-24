@@ -11,6 +11,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // resources lists everything a deployment needs, in the order it must be created.
@@ -24,12 +25,12 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 	busName := busker.Name(dep, 256, "bus")
 	local, remote := awskit.Publishers(b.Sources, account)
 
-	bus := awskit.Resource("bus", busName, busSpec{RetentionDays: b.Bus.RetentionDays, Publishers: remote, Labels: b.Bus.Labels})
+	bus := kit.Resource("bus", busName, busSpec{RetentionDays: b.Bus.RetentionDays, Publishers: remote, Labels: b.Bus.Labels})
 	bus.HoldsData = true
 	out := []busker.Resource{bus}
 	for _, role := range slices.Sorted(maps.Keys(local)) {
 		name := busker.Name(dep, 128, "publish", awskit.LastPart(role))
-		out = append(out, awskit.Resource("publish-policy", name, publishPolicySpec{Role: role, Bus: busName, Sources: local[role]}))
+		out = append(out, kit.Resource("publish-policy", name, publishPolicySpec{Role: role, Bus: busName, Sources: local[role]}))
 	}
 
 	var queues, connections, endpoints, roles, subscribers []busker.Resource
@@ -39,7 +40,7 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 		if r.Ordered {
 			dlq += ".fifo"
 		}
-		queue := awskit.Resource("queue", dlq, awskit.QueueSpec{FIFO: r.Ordered, Labels: r.Labels})
+		queue := kit.Resource("queue", dlq, awskit.QueueSpec{FIFO: r.Ordered, Labels: r.Labels})
 		queue.HoldsData = true
 		queues = append(queues, queue)
 		if !r.Enabled || len(r.Sources) == 0 {
@@ -51,15 +52,15 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 			target = busker.Name(dep, 64, r.Destination.Name)
 			if !seen[target] {
 				seen[target] = true
-				connections = append(connections, awskit.Resource("connection", target, connectionSpec{Header: end.AuthHeader, Secret: end.Secret}))
-				endpoints = append(endpoints, awskit.Resource("api-destination", target, apiDestinationSpec{
+				connections = append(connections, kit.Resource("connection", target, connectionSpec{Header: end.AuthHeader, Secret: end.Secret}))
+				endpoints = append(endpoints, kit.Resource("api-destination", target, apiDestinationSpec{
 					URL: end.Address, Connection: target, MaxPerSecond: cmp.Or(end.MaxPerSecond, defaultPerSecond),
 				}))
 			}
 		}
 		fixed := fixedHash(r.Ordered, target)
 		role := busker.Name(dep, 64, r.Name, "deliver", fixed)
-		roles = append(roles, awskit.Resource("delivery-role", role, deliveryRoleSpec{Port: end.Port, Target: target, DeadLetter: dlq}))
+		roles = append(roles, kit.Resource("delivery-role", role, deliveryRoleSpec{Port: end.Port, Target: target, DeadLetter: dlq}))
 		transform := ""
 		if len(r.Payload) > 0 {
 			var err error
@@ -69,7 +70,7 @@ func resources(b busker.Broker, account string) ([]busker.Resource, error) {
 		}
 		// One subscriber per source, so a source can't put another's name in the body.
 		for _, src := range r.Sources {
-			subscribers = append(subscribers, awskit.Resource("subscriber", busker.Name(dep, 256, r.Name, src, fixed), subscriberSpec{
+			subscribers = append(subscribers, kit.Resource("subscriber", busker.Name(dep, 256, r.Name, src, fixed), subscriberSpec{
 				Bus: busName, Source: src, Types: r.Types, Ordered: r.Ordered, Attempts: r.Attempts, Port: end.Port, Target: target,
 				Role: role, DeadLetter: dlq, Transform: transform, Labels: r.Labels,
 			}))

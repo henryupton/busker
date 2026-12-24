@@ -13,6 +13,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 type busHandler struct{ *session }
@@ -32,7 +33,7 @@ func (h busHandler) List(ctx context.Context, deployment string) ([]busker.Resou
 			}
 		}
 	}
-	return awskit.Each(ctx, found, h.describe)
+	return kit.Each(ctx, found, h.describe)
 }
 
 func (h busHandler) describe(ctx context.Context, b types.EventBusSummary) (*busker.Resource, error) {
@@ -65,8 +66,8 @@ func (h busHandler) describe(ctx context.Context, b types.EventBusSummary) (*bus
 	for _, s := range awskit.ReadDocument(doc) {
 		spec.Publishers[s.Principal["AWS"]] = sourcesIn(s)
 	}
-	spec.Drift = awskit.Drift(map[string]bool{"policy": doc == "" || awskit.SameJSON(doc, busDocument(*b.EventBusArn, spec.Publishers))})
-	r := awskit.Resource("bus", *b.Name, spec)
+	spec.Drift = kit.Drift(map[string]bool{"policy": doc == "" || awskit.SameJSON(doc, busDocument(*b.EventBusArn, spec.Publishers))})
+	r := kit.Resource("bus", *b.Name, spec)
 	r.HoldsData = true
 	return &r, nil
 }
@@ -81,7 +82,7 @@ func (h busHandler) policy(ctx context.Context, arn string) (string, error) {
 }
 
 func (h busHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[busSpec](desired)
+	spec, err := kit.SpecOf[busSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -98,11 +99,11 @@ func (h busHandler) Create(ctx context.Context, desired busker.Resource) error {
 }
 
 func (h busHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[busSpec](live)
+	was, err := kit.SpecOf[busSpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := awskit.SpecOf[busSpec](desired)
+	want, err := kit.SpecOf[busSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -190,7 +191,7 @@ var errNotYet = errors.New("still waiting for the bus")
 
 // wait polls the bus until done. done gets nil if the bus doesn't exist.
 func (h busHandler) wait(ctx context.Context, arn string, done func(*eventbridgev2.DescribeEventBusOutput) (bool, error)) error {
-	return awskit.Retry(ctx, busTimeout, func(err error) bool { return errors.Is(err, errNotYet) }, func() error {
+	return kit.Retry(ctx, busTimeout, func(err error) bool { return errors.Is(err, errNotYet) }, func() error {
 		bus, err := h.buses.DescribeEventBus(ctx, &eventbridgev2.DescribeEventBusInput{EventBusArn: &arn})
 		if awskit.Gone(err) != nil {
 			return err

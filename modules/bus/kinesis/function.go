@@ -24,6 +24,7 @@ import (
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/internal/worker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // functionHandler manages the function that runs busker worker. Its zip file has busker in
@@ -59,7 +60,7 @@ func (h functionHandler) List(ctx context.Context, deployment string) ([]busker.
 		}
 		spec.With, spec.Routes = b.Bus.With, byName(b.Routes)
 	}
-	return []busker.Resource{awskit.Resource("function", name, spec)}, nil
+	return []busker.Resource{kit.Resource("function", name, spec)}, nil
 }
 
 func byName(routes []busker.Route) map[string]busker.Route {
@@ -71,7 +72,7 @@ func byName(routes []busker.Route) map[string]busker.Route {
 }
 
 func (h functionHandler) drift(c *types.FunctionConfiguration, code string) string {
-	return awskit.Drift(map[string]bool{
+	return kit.Drift(map[string]bool{
 		"code":    aws.ToString(c.CodeSha256) == code,
 		"runtime": c.Runtime == types.RuntimeProvidedal2023,
 		"role":    aws.ToString(c.Role) == h.IAMARN("role", functionName(h.Deployment)),
@@ -219,7 +220,7 @@ func (h functionHandler) tags(spec functionSpec, sum string) map[string]string {
 }
 
 func (h functionHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[functionSpec](desired)
+	spec, err := kit.SpecOf[functionSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -230,7 +231,7 @@ func (h functionHandler) Create(ctx context.Context, desired busker.Resource) er
 	if err := h.waitForRole(ctx); err != nil {
 		return err
 	}
-	if err := awskit.Retry(ctx, time.Minute, func(err error) bool {
+	if err := kit.Retry(ctx, time.Minute, func(err error) bool {
 		return awskit.IsCode(err, "InvalidParameterValueException") && strings.Contains(err.Error(), "role")
 	}, func() error {
 		_, err := h.lambda.CreateFunction(ctx, &lambda.CreateFunctionInput{
@@ -246,11 +247,11 @@ func (h functionHandler) Create(ctx context.Context, desired busker.Resource) er
 }
 
 func (h functionHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[functionSpec](live)
+	was, err := kit.SpecOf[functionSpec](live)
 	if err != nil {
 		return err
 	}
-	spec, err := awskit.SpecOf[functionSpec](desired)
+	spec, err := kit.SpecOf[functionSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -291,7 +292,7 @@ func (h functionHandler) Update(ctx context.Context, live, desired busker.Resour
 }
 
 func (h functionHandler) settled(ctx context.Context, name string) error {
-	return until(ctx, 3*time.Minute, func() (bool, error) {
+	return kit.Until(ctx, 3*time.Minute, func() (bool, error) {
 		c, err := h.lambda.GetFunctionConfiguration(ctx, &lambda.GetFunctionConfigurationInput{FunctionName: &name})
 		if err != nil {
 			return false, err

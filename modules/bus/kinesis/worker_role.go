@@ -10,6 +10,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // workerRoleHandler manages the role the function runs as. Its own policy covers what every
@@ -62,11 +63,11 @@ func (h workerRoleHandler) List(ctx context.Context, deployment string) ([]buske
 			spec.Key, _ = s.Resource.(string)
 		}
 	}
-	spec.Drift = awskit.Drift(map[string]bool{
+	spec.Drift = kit.Drift(map[string]bool{
 		"trust":       awskit.SameJSON(trust, workerTrust),
 		"permissions": awskit.SameJSON(doc, h.document(spec)),
 	})
-	return []busker.Resource{awskit.Resource("worker-role", name, spec)}, nil
+	return []busker.Resource{kit.Resource("worker-role", name, spec)}, nil
 }
 
 // hasRole looks for the worker's role by its path. Asking for a role that doesn't exist needs
@@ -114,7 +115,7 @@ func (h workerRoleHandler) Update(ctx context.Context, _, desired busker.Resourc
 }
 
 func (h workerRoleHandler) put(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[workerRoleSpec](desired)
+	spec, err := kit.SpecOf[workerRoleSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -174,7 +175,7 @@ func (h workerAccessHandler) List(ctx context.Context, deployment string) ([]bus
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, awskit.Resource("worker-access", name, h.parse(doc)))
+			out = append(out, kit.Resource("worker-access", name, h.parse(doc)))
 		}
 		if in.Marker = page.Marker; in.Marker == nil {
 			return out, nil
@@ -207,7 +208,7 @@ func (h workerAccessHandler) parse(doc string) workerAccessSpec {
 }
 
 func (h workerAccessHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[workerAccessSpec](desired)
+	spec, err := kit.SpecOf[workerAccessSpec](desired)
 	if err != nil {
 		return err
 	}

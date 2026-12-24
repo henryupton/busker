@@ -10,6 +10,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 	"github.com/henryupton/busker/reconcile"
 )
 
@@ -36,7 +37,7 @@ func ofKind(t *testing.T, kind string) []busker.Resource {
 func TestSubscriberSettingsReadBack(t *testing.T) {
 	h := subscriberHandler{offline()}
 	for _, r := range ofKind(t, "subscriber") {
-		spec, err := awskit.SpecOf[subscriberSpec](r)
+		spec, err := kit.SpecOf[subscriberSpec](r)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -50,7 +51,7 @@ func TestSubscriberSettingsReadBack(t *testing.T) {
 		}
 		back := h.parse(set, spec.Bus)
 		back.Labels = spec.Labels
-		if plan := reconcile.Diff([]busker.Resource{r}, []busker.Resource{awskit.Resource(r.Kind, r.Name, back)}); len(plan.Changes) > 0 {
+		if plan := reconcile.Diff([]busker.Resource{r}, []busker.Resource{kit.Resource(r.Kind, r.Name, back)}); len(plan.Changes) > 0 {
 			t.Errorf("%s: %v differ\nwant %+v\ngot  %+v", r.Name, plan.Changes[0].Fields, spec, back)
 		}
 	}
@@ -58,7 +59,7 @@ func TestSubscriberSettingsReadBack(t *testing.T) {
 
 func TestSubscriberDrift(t *testing.T) {
 	h := subscriberHandler{offline()}
-	spec, err := awskit.SpecOf[subscriberSpec](ofKind(t, "subscriber")[1]) // ordered, to a FIFO queue
+	spec, err := kit.SpecOf[subscriberSpec](ofKind(t, "subscriber")[1]) // ordered, to a FIFO queue
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestSubscriberDrift(t *testing.T) {
 func TestDeliveryRoleReadsBack(t *testing.T) {
 	h := deliveryRoleHandler{offline()}
 	for _, r := range ofKind(t, "delivery-role") {
-		spec, err := awskit.SpecOf[deliveryRoleSpec](r)
+		spec, err := kit.SpecOf[deliveryRoleSpec](r)
 		if err != nil {
 			t.Fatal(err)
 		}

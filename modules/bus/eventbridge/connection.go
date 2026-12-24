@@ -13,6 +13,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // connectionHandler copies a secret into an EventBridge connection. AWS never returns the
@@ -34,7 +35,7 @@ func (h connectionHandler) List(ctx context.Context, deployment string) ([]buske
 			}
 		}
 		if in.NextToken = page.NextToken; in.NextToken == nil {
-			return awskit.Each(ctx, found, h.describe)
+			return kit.Each(ctx, found, h.describe)
 		}
 	}
 }
@@ -49,7 +50,7 @@ func (h connectionHandler) describe(ctx context.Context, name string) (*busker.R
 	if out.AuthParameters != nil && out.AuthParameters.ApiKeyAuthParameters != nil {
 		spec.Header = aws.ToString(out.AuthParameters.ApiKeyAuthParameters.ApiKeyName)
 	}
-	r := awskit.Resource("connection", name, spec)
+	r := kit.Resource("connection", name, spec)
 	return &r, nil
 }
 
@@ -90,7 +91,7 @@ func (h connectionHandler) Delete(ctx context.Context, live busker.Resource) err
 
 // read fetches the version of the secret that the plan named.
 func (h connectionHandler) read(ctx context.Context, r busker.Resource) (connectionSpec, *string, error) {
-	spec, err := awskit.SpecOf[connectionSpec](r)
+	spec, err := kit.SpecOf[connectionSpec](r)
 	if err != nil {
 		return spec, nil, err
 	}
@@ -112,7 +113,7 @@ func (s *session) withSecretVersions(ctx context.Context, desired []busker.Resou
 		if r.Kind != "connection" {
 			continue
 		}
-		spec, err := awskit.SpecOf[connectionSpec](r)
+		spec, err := kit.SpecOf[connectionSpec](r)
 		if err != nil {
 			return err
 		}
@@ -129,7 +130,7 @@ func (s *session) withSecretVersions(ctx context.Context, desired []busker.Resou
 		if spec.SecretVersion == "" {
 			return fmt.Errorf("secret %s has no current version", spec.Secret)
 		}
-		desired[i] = awskit.Resource(r.Kind, r.Name, spec)
+		desired[i] = kit.Resource(r.Kind, r.Name, spec)
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // publishPolicyHandler grants publish rights with a managed policy attached to the role.
@@ -28,7 +29,7 @@ func (h publishPolicyHandler) List(ctx context.Context, _ string) ([]busker.Reso
 		}
 		found = append(found, page.Policies...)
 	}
-	return awskit.Each(ctx, found, h.describe)
+	return kit.Each(ctx, found, h.describe)
 }
 
 func (h publishPolicyHandler) describe(ctx context.Context, p types.Policy) (*busker.Resource, error) {
@@ -62,16 +63,16 @@ func (h publishPolicyHandler) describe(ctx context.Context, p types.Policy) (*bu
 		}
 		spec.Role = *role.Role.Arn
 	}
-	spec.Drift = awskit.Drift(map[string]bool{
+	spec.Drift = kit.Drift(map[string]bool{
 		"other roles": len(roles) < 2,
 		"permissions": awskit.SameJSON(doc, publishDocument(h.busPattern(spec.Bus), spec.Sources)),
 	})
-	r := awskit.Resource("publish-policy", *p.PolicyName, spec)
+	r := kit.Resource("publish-policy", *p.PolicyName, spec)
 	return &r, nil
 }
 
 func (h publishPolicyHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[publishPolicySpec](desired)
+	spec, err := kit.SpecOf[publishPolicySpec](desired)
 	if err != nil {
 		return err
 	}
@@ -87,11 +88,11 @@ func (h publishPolicyHandler) Create(ctx context.Context, desired busker.Resourc
 }
 
 func (h publishPolicyHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[publishPolicySpec](live)
+	was, err := kit.SpecOf[publishPolicySpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := awskit.SpecOf[publishPolicySpec](desired)
+	want, err := kit.SpecOf[publishPolicySpec](desired)
 	if err != nil {
 		return err
 	}

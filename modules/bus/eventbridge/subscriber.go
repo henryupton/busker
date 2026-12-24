@@ -16,6 +16,7 @@ import (
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/internal/pause"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 type subscriberHandler struct{ *session }
@@ -34,7 +35,7 @@ func (h subscriberHandler) List(ctx context.Context, deployment string) ([]buske
 		}
 		found = append(found, page.Subscribers...)
 	}
-	return awskit.Each(ctx, found, h.describe)
+	return kit.Each(ctx, found, h.describe)
 }
 
 func (h subscriberHandler) describe(ctx context.Context, s types.SubscriberSummary) (*busker.Resource, error) {
@@ -52,7 +53,7 @@ func (h subscriberHandler) describe(ctx context.Context, s types.SubscriberSumma
 	}
 	spec := h.parse(settingsOf(out), nameInARN(aws.ToString(out.EventBusArn)))
 	spec.Labels = labels
-	r := awskit.Resource("subscriber", *s.Name, spec)
+	r := kit.Resource("subscriber", *s.Name, spec)
 	return &r, nil
 }
 
@@ -136,7 +137,7 @@ func (h subscriberHandler) parse(live settings, bus string) subscriberSpec {
 	}
 
 	want, err := h.settings(spec, live.Target)
-	spec.Drift = awskit.Drift(map[string]bool{
+	spec.Drift = kit.Drift(map[string]bool{
 		"batching":         err == nil && live.Batch != nil && aws.ToInt32(live.Batch.MaxBatchSize) == 1 && aws.ToInt32(live.Batch.MaxBatchWindowInSeconds) == 0,
 		"filter":           err == nil && sameFilter(live.Filter, want.Filter),
 		"queue parameters": err == nil && sameParameters(live.SQS, want.SQS),
@@ -202,7 +203,7 @@ func (h subscriberHandler) Create(ctx context.Context, desired busker.Resource) 
 
 // Update sends every block whole, because AWS resets whatever a block leaves out.
 func (h subscriberHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[subscriberSpec](live)
+	was, err := kit.SpecOf[subscriberSpec](live)
 	if err != nil {
 		return err
 	}
@@ -231,7 +232,7 @@ func (h subscriberHandler) Update(ctx context.Context, live, desired busker.Reso
 const drainTime = 5 * time.Second
 
 func (h subscriberHandler) Delete(ctx context.Context, live busker.Resource) error {
-	spec, err := awskit.SpecOf[subscriberSpec](live)
+	spec, err := kit.SpecOf[subscriberSpec](live)
 	if err != nil {
 		return err
 	}
@@ -254,11 +255,11 @@ func (h subscriberHandler) Delete(ctx context.Context, live busker.Resource) err
 // alone retries while someone else is changing a subscriber on the same bus. AWS allows
 // one create or delete at a time.
 func (h subscriberHandler) alone(ctx context.Context, do func() error) error {
-	return awskit.Retry(ctx, time.Minute, func(err error) bool { return awskit.IsCode(err, "ConcurrentModificationException") }, do)
+	return kit.Retry(ctx, time.Minute, func(err error) bool { return awskit.IsCode(err, "ConcurrentModificationException") }, do)
 }
 
 func (h subscriberHandler) resolve(ctx context.Context, r busker.Resource) (subscriberSpec, settings, error) {
-	spec, err := awskit.SpecOf[subscriberSpec](r)
+	spec, err := kit.SpecOf[subscriberSpec](r)
 	if err != nil {
 		return spec, settings{}, err
 	}

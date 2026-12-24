@@ -2,7 +2,6 @@ package kinesis
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -101,19 +100,6 @@ func (s *session) checkSecrets(ctx context.Context, routes []busker.Route) error
 		}
 	}
 	return nil
-}
-
-var errNotYet = errors.New("AWS is still working on it")
-
-// until repeats ready until it's true.
-func until(ctx context.Context, limit time.Duration, ready func() (bool, error)) error {
-	return awskit.Retry(ctx, limit, func(err error) bool { return errors.Is(err, errNotYet) }, func() error {
-		ok, err := ready()
-		if err == nil && !ok {
-			err = errNotYet
-		}
-		return err
-	})
 }
 
 // roleChanged notes that the worker's role needs time before it can be relied on. A failed

@@ -2,10 +2,7 @@ package awskit
 
 import (
 	"encoding/json"
-	"maps"
 	"reflect"
-	"slices"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/iam/types"
 )
@@ -64,17 +61,6 @@ func unwrap(v any) any {
 		return out
 	}
 	return v
-}
-
-// Drift lists the names whose check failed.
-func Drift(checks map[string]bool) string {
-	var out []string
-	for _, name := range slices.Sorted(maps.Keys(checks)) {
-		if !checks[name] {
-			out = append(out, name)
-		}
-	}
-	return strings.Join(out, ", ")
 }
 
 func IAMTags(tags []types.Tag) map[string]string {

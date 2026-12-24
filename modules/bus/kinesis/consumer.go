@@ -10,6 +10,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // consumerHandler manages stream consumers. Each gives one subscription its own copy of a
@@ -27,13 +28,13 @@ func (h consumerHandler) List(ctx context.Context, deployment string) ([]busker.
 		if err != nil {
 			return nil, err
 		}
-		resources, err := awskit.Each(ctx, found, func(ctx context.Context, c types.Consumer) (*busker.Resource, error) {
+		resources, err := kit.Each(ctx, found, func(ctx context.Context, c types.Consumer) (*busker.Resource, error) {
 			name := pairName(deployment, *c.ConsumerName, stream)
 			labels, err := h.labelsOf(ctx, "consumer", name, *c.ConsumerARN)
 			if err != nil {
 				return nil, awskit.Gone(err)
 			}
-			r := awskit.Resource("consumer", name, consumerSpec{Stream: stream, Consumer: *c.ConsumerName, Labels: labels})
+			r := kit.Resource("consumer", name, consumerSpec{Stream: stream, Consumer: *c.ConsumerName, Labels: labels})
 			return &r, nil
 		})
 		if err != nil {
@@ -75,14 +76,14 @@ func (h consumerHandler) find(ctx context.Context, stream, consumer string) (str
 }
 
 func (h consumerHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[consumerSpec](desired)
+	spec, err := kit.SpecOf[consumerSpec](desired)
 	if err != nil {
 		return err
 	}
 	stream := h.streamARN(spec.Stream)
 	var arn string
 	// AWS won't reuse a name until the old consumer has finished being deleted.
-	if err := awskit.Retry(ctx, time.Minute, func(err error) bool { return awskit.IsCode(err, "ResourceInUseException") }, func() error {
+	if err := kit.Retry(ctx, time.Minute, func(err error) bool { return awskit.IsCode(err, "ResourceInUseException") }, func() error {
 		out, err := h.streams.RegisterStreamConsumer(ctx, &kinesis.RegisterStreamConsumerInput{StreamARN: &stream, ConsumerName: &spec.Consumer, Tags: h.Tags(spec.Labels)})
 		if err == nil {
 			arn = *out.Consumer.ConsumerARN
@@ -91,7 +92,7 @@ func (h consumerHandler) Create(ctx context.Context, desired busker.Resource) er
 	}); err != nil {
 		return err
 	}
-	return until(ctx, streamTimeout, func() (bool, error) {
+	return kit.Until(ctx, streamTimeout, func() (bool, error) {
 		out, err := h.streams.DescribeStreamConsumer(ctx, &kinesis.DescribeStreamConsumerInput{ConsumerARN: &arn})
 		if err != nil {
 			return false, err
@@ -101,11 +102,11 @@ func (h consumerHandler) Create(ctx context.Context, desired busker.Resource) er
 }
 
 func (h consumerHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[consumerSpec](live)
+	was, err := kit.SpecOf[consumerSpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := awskit.SpecOf[consumerSpec](desired)
+	want, err := kit.SpecOf[consumerSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -117,7 +118,7 @@ func (h consumerHandler) Update(ctx context.Context, live, desired busker.Resour
 }
 
 func (h consumerHandler) Delete(ctx context.Context, live busker.Resource) error {
-	spec, err := awskit.SpecOf[consumerSpec](live)
+	spec, err := kit.SpecOf[consumerSpec](live)
 	if err != nil {
 		return err
 	}

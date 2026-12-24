@@ -3,22 +3,18 @@ package awskit
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 
 	"github.com/henryupton/busker"
-	"github.com/henryupton/busker/internal/pause"
 	"github.com/henryupton/busker/reconcile"
 )
 
@@ -161,46 +157,6 @@ func Publishers(sources []busker.Source, account string) (local, remote map[stri
 	return local, remote
 }
 
-// Each calls fn on every item, eight at a time, and keeps the order. A nil result is left
-// out, which is how a List skips something deleted since it was listed.
-func Each[T any](ctx context.Context, items []T, fn func(context.Context, T) (*busker.Resource, error)) ([]busker.Resource, error) {
-	found, errs := make([]*busker.Resource, len(items)), make([]error, len(items))
-	slots := make(chan struct{}, 8)
-	var wg sync.WaitGroup
-	for i, item := range items {
-		slots <- struct{}{}
-		wg.Go(func() {
-			found[i], errs[i] = fn(ctx, item)
-			<-slots
-		})
-	}
-	wg.Wait()
-	var out []busker.Resource
-	for i, r := range found {
-		if errs[i] != nil {
-			return nil, errs[i]
-		}
-		if r != nil {
-			out = append(out, *r)
-		}
-	}
-	return out, nil
-}
-
-// Retry repeats do while again says its error will pass, for at most limit.
-func Retry(ctx context.Context, limit time.Duration, again func(error) bool, do func() error) error {
-	deadline := time.Now().Add(limit)
-	for wait := 500 * time.Millisecond; ; wait = min(wait*2, 5*time.Second) {
-		err := do()
-		if err == nil || !again(err) || time.Now().Add(wait).After(deadline) {
-			return err
-		}
-		if err := pause.For(ctx, wait); err != nil {
-			return err
-		}
-	}
-}
-
 // IsCode reports whether AWS returned one of these error codes.
 func IsCode(err error, codes ...string) bool {
 	var api smithy.APIError
@@ -213,28 +169,4 @@ func Gone(err error) error {
 		return nil
 	}
 	return err
-}
-
-// Resource wraps a spec. The specs above hold nothing that JSON can't encode.
-func Resource(kind, name string, spec any) busker.Resource {
-	raw, err := json.Marshal(spec)
-	if err != nil {
-		panic(err)
-	}
-	out := busker.Resource{Kind: kind, Name: name}
-	if err := json.Unmarshal(raw, &out.Spec); err != nil {
-		panic(err)
-	}
-	return out
-}
-
-// SpecOf reads a resource's spec back into its struct.
-func SpecOf[T any](r busker.Resource) (T, error) {
-	var out T
-	raw, err := json.Marshal(r.Spec)
-	if err != nil {
-		return out, err
-	}
-	err = json.Unmarshal(raw, &out)
-	return out, err
 }

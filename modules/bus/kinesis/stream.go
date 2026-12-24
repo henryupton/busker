@@ -11,6 +11,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // streamHandler manages the streams. Each has a policy that lets its source's role publish.
@@ -31,7 +32,7 @@ func (h streamHandler) List(ctx context.Context, _ string) ([]busker.Resource, e
 	if err != nil {
 		return nil, err
 	}
-	return awskit.Each(ctx, found, h.describe)
+	return kit.Each(ctx, found, h.describe)
 }
 
 func (s *session) streamNames(ctx context.Context) ([]string, error) {
@@ -70,11 +71,11 @@ func (h streamHandler) describe(ctx context.Context, name string) (*busker.Resou
 	if s := awskit.ReadDocument(policy); len(s) == 1 {
 		spec.Publisher = s[0].Principal["AWS"]
 	}
-	spec.Drift = awskit.Drift(map[string]bool{
+	spec.Drift = kit.Drift(map[string]bool{
 		"mode":   live.StreamModeDetails != nil && live.StreamModeDetails.StreamMode == types.StreamModeOnDemand,
 		"policy": policy == "" || awskit.SameJSON(policy, publishDocument(arn, spec.Publisher)),
 	})
-	r := awskit.Resource("stream", name, spec)
+	r := kit.Resource("stream", name, spec)
 	r.HoldsData = true
 	return &r, nil
 }
@@ -118,7 +119,7 @@ func (h streamHandler) policy(ctx context.Context, arn string) (string, error) {
 }
 
 func (h streamHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[streamSpec](desired)
+	spec, err := kit.SpecOf[streamSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -131,11 +132,11 @@ func (h streamHandler) Create(ctx context.Context, desired busker.Resource) erro
 }
 
 func (h streamHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[streamSpec](live)
+	was, err := kit.SpecOf[streamSpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := awskit.SpecOf[streamSpec](desired)
+	want, err := kit.SpecOf[streamSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -193,7 +194,7 @@ func (h streamHandler) put(ctx context.Context, name string, was, want streamSpe
 }
 
 func (h streamHandler) active(ctx context.Context, arn string) error {
-	return until(ctx, streamTimeout, func() (bool, error) {
+	return kit.Until(ctx, streamTimeout, func() (bool, error) {
 		out, err := h.streams.DescribeStreamSummary(ctx, &kinesis.DescribeStreamSummaryInput{StreamARN: &arn})
 		if err != nil {
 			return false, err

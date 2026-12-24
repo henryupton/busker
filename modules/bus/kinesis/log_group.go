@@ -8,6 +8,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // logGroupHandler manages the worker's log group. Lambda would make one by itself, but it
@@ -38,15 +39,15 @@ func (h logGroupHandler) List(ctx context.Context, deployment string) ([]busker.
 		if err != nil {
 			return nil, err
 		}
-		return []busker.Resource{awskit.Resource("log-group", name, logGroupSpec{
-			Labels: labels, Drift: awskit.Drift(map[string]bool{"retention": aws.ToInt32(g.RetentionInDays) == logRetention}),
+		return []busker.Resource{kit.Resource("log-group", name, logGroupSpec{
+			Labels: labels, Drift: kit.Drift(map[string]bool{"retention": aws.ToInt32(g.RetentionInDays) == logRetention}),
 		})}, nil
 	}
 	return nil, nil
 }
 
 func (h logGroupHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[logGroupSpec](desired)
+	spec, err := kit.SpecOf[logGroupSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -62,11 +63,11 @@ func (h logGroupHandler) keep(ctx context.Context, name string) error {
 }
 
 func (h logGroupHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[logGroupSpec](live)
+	was, err := kit.SpecOf[logGroupSpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := awskit.SpecOf[logGroupSpec](desired)
+	want, err := kit.SpecOf[logGroupSpec](desired)
 	if err != nil {
 		return err
 	}

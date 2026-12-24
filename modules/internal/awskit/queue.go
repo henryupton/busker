@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // QueueHandler manages dead-letter queues.
@@ -36,7 +37,7 @@ func (h QueueHandler) List(ctx context.Context, deployment string) ([]busker.Res
 		}
 		found = append(found, page.QueueUrls...)
 	}
-	return Each(ctx, found, h.describe)
+	return kit.Each(ctx, found, h.describe)
 }
 
 func (h QueueHandler) describe(ctx context.Context, url string) (*busker.Resource, error) {
@@ -52,9 +53,9 @@ func (h QueueHandler) describe(ctx context.Context, url string) (*busker.Resourc
 	if err != nil {
 		return nil, Gone(err)
 	}
-	r := Resource("queue", LastPart(url), QueueSpec{
+	r := kit.Resource("queue", LastPart(url), QueueSpec{
 		FIFO: out.Attributes["FifoQueue"] == "true", Labels: labels,
-		Drift: Drift(map[string]bool{"retention": out.Attributes["MessageRetentionPeriod"] == deadLetterRetention}),
+		Drift: kit.Drift(map[string]bool{"retention": out.Attributes["MessageRetentionPeriod"] == deadLetterRetention}),
 	})
 	for _, name := range []string{"ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible", "ApproximateNumberOfMessagesDelayed"} {
 		if n, err := strconv.Atoi(out.Attributes[name]); err != nil || n > 0 {
@@ -65,7 +66,7 @@ func (h QueueHandler) describe(ctx context.Context, url string) (*busker.Resourc
 }
 
 func (h QueueHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := SpecOf[QueueSpec](desired)
+	spec, err := kit.SpecOf[QueueSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -74,7 +75,7 @@ func (h QueueHandler) Create(ctx context.Context, desired busker.Resource) error
 		attributes["FifoQueue"] = "true"
 	}
 	// SQS won't reuse a name until a minute after the old queue was deleted.
-	return Retry(ctx, 75*time.Second, func(err error) bool {
+	return kit.Retry(ctx, 75*time.Second, func(err error) bool {
 		return IsCode(err, "QueueDeletedRecently", "AWS.SimpleQueueService.QueueDeletedRecently")
 	}, func() error {
 		_, err := h.SQS.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: &desired.Name, Attributes: attributes, Tags: h.Tags(spec.Labels)})
@@ -83,11 +84,11 @@ func (h QueueHandler) Create(ctx context.Context, desired busker.Resource) error
 }
 
 func (h QueueHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := SpecOf[QueueSpec](live)
+	was, err := kit.SpecOf[QueueSpec](live)
 	if err != nil {
 		return err
 	}
-	want, err := SpecOf[QueueSpec](desired)
+	want, err := kit.SpecOf[QueueSpec](desired)
 	if err != nil {
 		return err
 	}

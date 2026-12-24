@@ -13,6 +13,7 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/modules/internal/awskit"
+	"github.com/henryupton/busker/modules/internal/kit"
 )
 
 // mappingHandler manages the event source mappings, which are what make Lambda read a
@@ -91,7 +92,7 @@ func (h mappingHandler) describe(m types.EventSourceMappingConfiguration, consum
 			spec.Source, spec.Types = f.Data.Source[0], f.Data.Type
 		}
 	}
-	spec.Drift = awskit.Drift(map[string]bool{
+	spec.Drift = kit.Drift(map[string]bool{
 		"consumer": consumerExists,
 		"state":    !slices.Contains([]string{"Disabled", "Disabling"}, aws.ToString(m.State)),
 		"filter":   awskit.SameJSON(pattern, filter(spec.Source, spec.Types)),
@@ -99,7 +100,7 @@ func (h mappingHandler) describe(m types.EventSourceMappingConfiguration, consum
 		"retries":  aws.ToInt32(m.MaximumRetryAttempts) == -1 && aws.ToInt32(m.MaximumRecordAgeInSeconds) == -1,
 		"response": slices.Equal(m.FunctionResponseTypes, responseTypes),
 	})
-	return awskit.Resource("mapping", pairName(h.Deployment, consumer, stream), spec)
+	return kit.Resource("mapping", pairName(h.Deployment, consumer, stream), spec)
 }
 
 // responseTypes lets the worker say which event to carry on from.
@@ -110,7 +111,7 @@ func criteria(spec mappingSpec) *types.FilterCriteria {
 }
 
 func (h mappingHandler) Create(ctx context.Context, desired busker.Resource) error {
-	spec, err := awskit.SpecOf[mappingSpec](desired)
+	spec, err := kit.SpecOf[mappingSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ func (h mappingHandler) Create(ctx context.Context, desired busker.Resource) err
 		return err
 	}
 	// Lambda checks that the role can read the stream, and a new role takes time to work.
-	return awskit.Retry(ctx, time.Minute, func(err error) bool {
+	return kit.Retry(ctx, time.Minute, func(err error) bool {
 		return awskit.IsCode(err, "InvalidParameterValueException") && strings.Contains(err.Error(), "role")
 	}, func() error {
 		_, err := h.lambda.CreateEventSourceMapping(ctx, &lambda.CreateEventSourceMappingInput{
@@ -133,7 +134,7 @@ func (h mappingHandler) Create(ctx context.Context, desired busker.Resource) err
 }
 
 func (h mappingHandler) Update(ctx context.Context, live, desired busker.Resource) error {
-	was, err := awskit.SpecOf[mappingSpec](live)
+	was, err := kit.SpecOf[mappingSpec](live)
 	if err != nil {
 		return err
 	}
@@ -143,7 +144,7 @@ func (h mappingHandler) Update(ctx context.Context, live, desired busker.Resourc
 		}
 		return h.Create(ctx, desired)
 	}
-	spec, err := awskit.SpecOf[mappingSpec](desired)
+	spec, err := kit.SpecOf[mappingSpec](desired)
 	if err != nil {
 		return err
 	}
@@ -176,7 +177,7 @@ func (h mappingHandler) change(ctx context.Context, r busker.Resource, do func(i
 		if pairName(h.Deployment, consumer, stream) != r.Name {
 			continue
 		}
-		if err := awskit.Retry(ctx, 3*time.Minute, func(err error) bool { return awskit.IsCode(err, "ResourceInUseException") }, func() error { return do(m.UUID) }); err != nil {
+		if err := kit.Retry(ctx, 3*time.Minute, func(err error) bool { return awskit.IsCode(err, "ResourceInUseException") }, func() error { return do(m.UUID) }); err != nil {
 			return err
 		}
 	}
