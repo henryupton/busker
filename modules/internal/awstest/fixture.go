@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/henryupton/busker"
+	"github.com/henryupton/busker/internal/worker"
 	"github.com/henryupton/busker/modules/internal/awskit"
 	"github.com/henryupton/busker/reconcile"
 )
@@ -48,6 +51,20 @@ type Fixture struct {
 
 func New(t *testing.T, driver string) *Fixture {
 	t.Helper()
+	f := connect(t)
+	with, err := json.Marshal(map[string]string{"region": f.Region, "account_id": f.Account})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Bus = busker.Bus{Name: f.Deployment, Driver: driver, RetentionDays: 1, With: with}
+	f.Secret = f.keep(t, f.Prefix, f.Token)
+	f.Alpha, f.Beta = f.role(t, "alpha"), f.role(t, "beta")
+	return f
+}
+
+// connect only picks a name and a token. It doesn't create anything.
+func connect(t *testing.T) *Fixture {
+	t.Helper()
 	ctx := context.Background()
 	region, account := os.Getenv("BUSKER_TEST_REGION"), os.Getenv("BUSKER_TEST_ACCOUNT")
 	load := func(options ...func(*config.LoadOptions) error) aws.Config {
@@ -69,17 +86,10 @@ func New(t *testing.T, driver string) *Fixture {
 		t.Fatal(err)
 	}
 	f.Scope = awskit.Scope{Region: region, Account: account, Deployment: "t" + hex.EncodeToString(random)}
-	with, err := json.Marshal(map[string]string{"region": region, "account_id": account})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Bus = busker.Bus{Name: f.Deployment, Driver: driver, RetentionDays: 1, With: with}
 	f.Prefix = "busker-test-" + f.Deployment
 	t.Logf("deployment %s", f.Deployment)
 
 	f.Token = rand.Text()
-	f.Secret = f.keep(t, f.Prefix, f.Token)
-	f.Alpha, f.Beta = f.role(t, "alpha"), f.role(t, "beta")
 	return f
 }
 
@@ -146,6 +156,22 @@ func (f *Fixture) Broker(url string) busker.Broker {
 			{Name: "paused", Enabled: false, Sources: []string{"alpha"}, Destination: http, Attempts: 5},
 		},
 	}
+}
+
+// Worker builds the busker that gets deployed.
+func Worker(t *testing.T) busker.Worker {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "busker")
+	cmd := exec.Command("go", "build", "-o", path, "github.com/henryupton/busker/cmd/busker")
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	w, err := worker.Finder{File: path}.Find()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
 }
 
 // Apply plans and applies, and fails the test if either goes wrong.

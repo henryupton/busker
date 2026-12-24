@@ -1,0 +1,196 @@
+[
+  {
+    "kind": "service-account",
+    "name": "busker-prod--worker",
+    "spec": {
+      "drift": ""
+    }
+  },
+  {
+    "kind": "topic",
+    "name": "busker-prod--billing",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "owner": "finance"
+      },
+      "publisher": "billing@my-project.iam.gserviceaccount.com",
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "topic",
+    "name": "busker-prod--orders",
+    "spec": {
+      "drift": "",
+      "labels": null,
+      "publisher": "orders@my-project.iam.gserviceaccount.com",
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "topic",
+    "name": "busker-prod--old",
+    "spec": {
+      "drift": "",
+      "labels": null,
+      "publisher": "",
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "dead-letter",
+    "name": "busker-prod--crm-invoice-paid--dead",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "owner": "lifecycle"
+      },
+      "publisher": "busker-prod--worker@my-project.iam.gserviceaccount.com"
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "dead-letter",
+    "name": "busker-prod--ledger-all--dead",
+    "spec": {
+      "drift": "",
+      "labels": null,
+      "publisher": "busker-prod--worker@my-project.iam.gserviceaccount.com"
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "dead-letter",
+    "name": "busker-prod--paused--dead",
+    "spec": {
+      "drift": "",
+      "labels": null,
+      "publisher": "busker-prod--worker@my-project.iam.gserviceaccount.com"
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "repository",
+    "name": "busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "team": "platform"
+      }
+    }
+  },
+  {
+    "kind": "secret-access",
+    "name": "projects/my-project/secrets/crm-key",
+    "spec": {}
+  },
+  {
+    "kind": "service",
+    "name": "busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "team": "platform"
+      },
+      "routes": {
+        "crm-invoice-paid": {
+          "attempts": 5,
+          "destination": {
+            "driver": "http",
+            "enabled": true,
+            "endpoint": {
+              "address": "https://crm.example.com/events",
+              "auth_header": "Api-Key",
+              "port": "http",
+              "secret": "gcp-secretmanager:crm-key"
+            },
+            "name": "crm"
+          },
+          "enabled": true,
+          "name": "crm-invoice-paid",
+          "ordered": false,
+          "payload": {
+            "email": "$.data.customer.email",
+            "event_name": "invoice_paid"
+          },
+          "sources": [
+            "billing"
+          ],
+          "types": [
+            "invoice_paid"
+          ]
+        },
+        "ledger-all": {
+          "attempts": 5,
+          "destination": {
+            "driver": "http",
+            "enabled": true,
+            "endpoint": {
+              "address": "https://ledger.example.com/events",
+              "port": "http"
+            },
+            "name": "ledger"
+          },
+          "enabled": true,
+          "name": "ledger-all",
+          "ordered": true,
+          "sources": [
+            "billing",
+            "orders"
+          ],
+          "types": null
+        }
+      },
+      "with": {
+        "project": "my-project",
+        "region": "us-central1"
+      },
+      "worker": "0.4.0"
+    }
+  },
+  {
+    "kind": "subscription",
+    "name": "busker-prod--crm-invoice-paid--billing--unordered",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "owner": "lifecycle"
+      },
+      "retention_days": 7,
+      "topic": "busker-prod--billing"
+    },
+    "fixed": [
+      "topic"
+    ]
+  },
+  {
+    "kind": "subscription",
+    "name": "busker-prod--ledger-all--billing--ordered",
+    "spec": {
+      "drift": "",
+      "labels": null,
+      "retention_days": 7,
+      "topic": "busker-prod--billing"
+    },
+    "fixed": [
+      "topic"
+    ]
+  },
+  {
+    "kind": "subscription",
+    "name": "busker-prod--ledger-all--orders--ordered",
+    "spec": {
+      "drift": "",
+      "labels": null,
+      "retention_days": 7,
+      "topic": "busker-prod--orders"
+    },
+    "fixed": [
+      "topic"
+    ]
+  }
+]

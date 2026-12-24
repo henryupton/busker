@@ -32,9 +32,15 @@ import (
 // with the header that should hold the secret.
 type Sink struct {
 	*Fixture
-	url      string
+	URL      string
 	received map[string][]string
 	configs  map[string]aws.Config // by source, so each role is assumed once
+}
+
+// NewReceiver makes a Sink for a bus in another cloud. Its broker and publishers are no use.
+func NewReceiver(t *testing.T) *Sink {
+	t.Helper()
+	return NewSink(t, connect(t))
 }
 
 func NewSink(t *testing.T, f *Fixture) *Sink {
@@ -42,7 +48,7 @@ func NewSink(t *testing.T, f *Fixture) *Sink {
 	s := &Sink{Fixture: f, received: map[string][]string{}, configs: map[string]aws.Config{}}
 	s.queue(t, s.Prefix+".fifo")
 	s.queue(t, s.Prefix+"-hook")
-	s.url = s.endpoint(t)
+	s.URL = s.endpoint(t)
 	return s
 }
 
@@ -63,7 +69,8 @@ func (s *Sink) queue(t *testing.T, name string) {
 	})
 }
 
-// endpoint accepts POST /ok. Anything else gets a 404.
+// endpoint accepts POST /ok, and /ledger for events that have to stay in order. Anything else
+// gets a 404.
 func (s *Sink) endpoint(t *testing.T) string {
 	t.Helper()
 	ctx := context.Background()
@@ -82,27 +89,33 @@ func (s *Sink) endpoint(t *testing.T) string {
 		}
 	})
 	if _, err := s.IAM.PutRolePolicy(ctx, &iam.PutRolePolicyInput{RoleName: &name, PolicyName: aws.String("send"), PolicyDocument: aws.String(awskit.Document(
-		awskit.Statement{Effect: "Allow", Action: "sqs:SendMessage", Resource: s.ARN("sqs", s.Prefix+"-hook")},
+		awskit.Statement{Effect: "Allow", Action: "sqs:SendMessage", Resource: []string{s.ARN("sqs", s.Prefix+"-hook"), s.ARN("sqs", s.Prefix+".fifo")}},
 	))}); err != nil {
-		t.Fatal(err)
-	}
-	queue, err := awskit.QueueHandler{SQS: s.Queues}.URL(ctx, s.Prefix+"-hook")
-	if err != nil {
 		t.Fatal(err)
 	}
 
 	api := s.gateway(t, http.MethodPost, "", map[string]any{"name": name, "protocolType": "HTTP"})
 	path := "/" + api["apiId"].(string)
 	t.Cleanup(func() { s.gateway(t, http.MethodDelete, path, nil) })
-	integration := s.gateway(t, http.MethodPost, path+"/integrations", map[string]any{
-		"integrationType": "AWS_PROXY", "integrationSubtype": "SQS-SendMessage", "payloadFormatVersion": "1.0",
-		"credentialsArn": "arn:" + awskit.Partition(s.Region) + ":iam::" + s.Account + ":role/" + name,
-		"requestParameters": map[string]string{
-			"QueueUrl": *queue, "MessageBody": "$request.body",
+	for route, queue := range map[string]string{"POST /ok": s.Prefix + "-hook", "POST /ledger": s.Prefix + ".fifo"} {
+		url, err := awskit.QueueHandler{SQS: s.Queues}.URL(ctx, queue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message := map[string]string{
+			"QueueUrl": *url, "MessageBody": "$request.body",
 			"MessageAttributes": `{"key":{"DataType":"String","StringValue":"${request.header.Api-Key}"}}`,
-		},
-	})
-	s.gateway(t, http.MethodPost, path+"/routes", map[string]any{"routeKey": "POST /ok", "target": "integrations/" + integration["integrationId"].(string)})
+		}
+		if strings.HasSuffix(queue, ".fifo") {
+			message["MessageGroupId"], message["MessageDeduplicationId"] = "all", "$context.requestId"
+		}
+		integration := s.gateway(t, http.MethodPost, path+"/integrations", map[string]any{
+			"integrationType": "AWS_PROXY", "integrationSubtype": "SQS-SendMessage", "payloadFormatVersion": "1.0",
+			"credentialsArn":    "arn:" + awskit.Partition(s.Region) + ":iam::" + s.Account + ":role/" + name,
+			"requestParameters": message,
+		})
+		s.gateway(t, http.MethodPost, path+"/routes", map[string]any{"routeKey": route, "target": "integrations/" + integration["integrationId"].(string)})
+	}
 	s.gateway(t, http.MethodPost, path+"/stages", map[string]any{"stageName": "$default", "autoDeploy": true})
 	return api["apiEndpoint"].(string)
 }
@@ -149,13 +162,13 @@ func (s *Sink) gateway(t *testing.T, method, path string, body map[string]any) m
 }
 
 func (s *Sink) Broker() busker.Broker {
-	b := s.Fixture.Broker(s.url + "/ok")
+	b := s.Fixture.Broker(s.URL + "/ok")
 	b.Routes = nil
 	for i := range b.Sources {
 		b.Sources[i].Events = conformance.Types
 	}
 	broken := b.Destinations[0]
-	broken.Name, broken.Endpoint.Address = "broken", s.url+"/broken"
+	broken.Name, broken.Endpoint.Address = "broken", s.URL+"/broken"
 	b.Destinations = append(b.Destinations, broken)
 	return b
 }

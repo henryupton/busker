@@ -6,9 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +17,6 @@ import (
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/conformance"
-	"github.com/henryupton/busker/internal/worker"
 	"github.com/henryupton/busker/modules/internal/awstest"
 )
 
@@ -31,22 +27,6 @@ func setUp(t *testing.T) (*awstest.Fixture, Bus) {
 	return f, Bus{connect: func(ctx context.Context, b busker.Broker) (*session, error) {
 		return newSession(ctx, b, f.Config, f.IAMConfig)
 	}}
-}
-
-// build makes the worker that gets deployed.
-func build(t *testing.T) busker.Worker {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "busker")
-	cmd := exec.Command("go", "build", "-o", path, "github.com/henryupton/busker/cmd/busker")
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-	w, err := worker.Finder{File: path}.Find()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return w
 }
 
 func expect(t *testing.T, module Bus, b busker.Broker, want ...string) {
@@ -68,7 +48,7 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	f, module := setUp(t)
-	h := &harness{Sink: awstest.NewSink(t, f), module: module, worker: build(t)}
+	h := &harness{Sink: awstest.NewSink(t, f), module: module, worker: awstest.Worker(t)}
 	t.Cleanup(func() { awstest.Destroy(t, module, h.Broker()) }) // in case the suite stopped early
 	return h
 }
@@ -127,7 +107,7 @@ func TestLifecycle(t *testing.T) {
 	ctx := context.Background()
 	f, module := setUp(t)
 	b := f.Broker("https://example.com/events")
-	b.Worker = build(t)
+	b.Worker = awstest.Worker(t)
 	t.Cleanup(func() { awstest.Destroy(t, module, b) })
 
 	awstest.Apply(t, module, b)
