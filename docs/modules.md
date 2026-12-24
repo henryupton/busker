@@ -57,9 +57,9 @@ destination:
     service: orders
 ```
 
-`Port` says which protocol the address speaks. The bus must accept it, and the built-in ones take `http` and `aws-sqs`.
+`Port` says which protocol the address speaks. The bus must accept it, and the built-in ones take `http`. Those on AWS take `aws-sqs` too.
 
-Kinesis delivers with [busker's own worker](kinesis.md#the-worker), so you can add ports to it. Register a `busker.Sender` that knows how to send to one:
+Kinesis and Pub/Sub deliver with [busker's own worker](kinesis.md#the-worker), so you can add ports to them. Register a `busker.Sender` that knows how to send to one:
 
 ```go
 // modules/destination/awssqs/send.go
@@ -90,7 +90,7 @@ If your module is in another package, import it here for its side effects, as th
 
 ```bash
 go mod init example.com/mybusker
-go get github.com/henryupton/busker@v0.3.0
+go get github.com/henryupton/busker@v0.4.0
 go build -o busker .
 ```
 
@@ -107,7 +107,7 @@ go build -o busker .
 
 ## A source
 
-A source module returns a `busker.Principal`. `Kind` names the type of identity, and the bus must accept it: the built-in ones take `aws-iam`. `ID` is the identity itself, such as a role's ARN.
+A source module returns a `busker.Principal`. `Kind` names the type of identity, and the bus must accept it: those on AWS take `aws-iam`, and Pub/Sub takes `gcp-service-account`. `ID` is the identity itself, such as a role's ARN.
 
 ## A bus
 
@@ -138,9 +138,10 @@ busker splits a plan and calls `Apply` once for what to create and update, and o
 ```
 
 - **Names:** build them with `busker.Name`, and list by `busker.Prefix`. There's no state file, so that's how a later run finds resources whose YAML has gone.
-- **Tags:** tag each resource `busker:deployment` with the deployment's name. If something has the right name and the wrong tag, return `reconcile.ErrNotOurs`.
+- **Tags:** tag each resource `busker:deployment` with the deployment's name. Google Cloud's labels can't have a colon, so use `busker-deployment` there. If something has the right name and the wrong tag, return `reconcile.ErrNotOurs`.
 - **`Fixed`:** list the fields the cloud can't change in place. The plan shows a replacement when one changes.
 - **`HoldsData`:** set it on anything that holds events. busker won't delete it without `--allow-data-loss`.
+- **`Together`:** set it on a kind if its resources don't depend on each other. busker then changes up to eight at once, which helps when the cloud's API is slow.
 - **`reconcile.Settle`:** call it after an apply. It waits until each `List` shows the changes, because cloud lists can be a minute behind.
 
 ### Delivering events
@@ -152,7 +153,7 @@ If the service behind the bus can deliver to a destination, map a payload, retry
 - `Broker.Worker` is the build of busker to deploy. Its `Version` is there for `Plan`, so you can tell when it's changed, and its `Path` for `Apply`.
 - `Route.LongestDelivery` is how long an event can take to use up its attempts. Don't start one without that much time left.
 
-The [Kinesis module](../modules/bus/kinesis/consume.go) does this on AWS Lambda.
+The [Kinesis module](../modules/bus/kinesis/consume.go) does this on AWS Lambda, where events come in batches. The [Pub/Sub module](../modules/bus/pubsub/consume.go) does it on Cloud Run, one event at a time.
 
 ### Testing a bus
 

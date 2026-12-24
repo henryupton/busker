@@ -36,9 +36,9 @@ bus:
 | Field | Meaning |
 |---|---|
 | `name` | Names the deployment, so it's part of each resource's name. 20 characters at most, and it doesn't need to match a filename |
-| `driver` | Required. The bus module. `eventbridge` and `kinesis` ship today |
+| `driver` | Required. The bus module. `eventbridge`, `kinesis` and `pubsub` ship today |
 | `retention` | Whole days the bus keeps events for replay. Defaults to `7d` |
-| `with` | The driver's own settings. See [EventBridge](eventbridge.md#settings) or [Kinesis](kinesis.md#settings) |
+| `with` | The driver's own settings. See [EventBridge](eventbridge.md#settings), [Kinesis](kinesis.md#settings) or [Pub/Sub](pubsub.md#settings) |
 
 Changing `name` creates a second deployment and leaves the first one running. Run `busker destroy` before you rename it.
 
@@ -63,9 +63,10 @@ source:
 | `events` | Required. The event types this source publishes. A subscription can only name types listed here |
 | `enabled` | `false` takes away the right to publish, and pauses subscriptions that only use this source. Defaults to `true` |
 
-| Driver | `with` | Who can publish |
-|---|---|---|
-| `aws-iam` | `role_arn` (required) | An AWS IAM role you already have |
+| Driver | `with` | Who can publish | Works with |
+|---|---|---|---|
+| `aws-iam` | `role_arn` (required) | An AWS IAM role you already have | EventBridge, Kinesis |
+| `gcp-service-account` | `email` (required) | A Google Cloud service account you already have | Pub/Sub |
 
 Two sources can share an identity. A webhook receiver, for example, publishes as each vendor it handles.
 
@@ -89,12 +90,13 @@ destination:
 | `driver`, `with` | Required. Where events go, and how to get in |
 | `enabled` | `false` pauses each subscription that delivers here. Defaults to `true` |
 
-| Driver | `with` | Delivers to |
-|---|---|---|
-| `http` | `url` (required), `auth`, `max_per_second` | An HTTPS endpoint, as a POST |
-| `aws-sqs` | `arn` (required) | An SQS queue you already have |
+| Driver | `with` | Delivers to | Works with |
+|---|---|---|---|
+| `http` | `url` (required), `auth`, `max_per_second` | An HTTPS endpoint, as a POST | Each bus |
+| `aws-sqs` | `arn` (required) | An SQS queue you already have | EventBridge, Kinesis |
 
 - `auth` sends a secret in a request header. `header` is its name, and `secret` says where the value is kept. Never put the value in YAML.
+- A secret starts `aws-secretsmanager:` on EventBridge and Kinesis, and `gcp-secretmanager:` on Pub/Sub. Its name follows.
 - `max_per_second` slows delivery down to what the endpoint can take. The bus must have the [`rate-limit` capability](design.md#what-each-bus-guarantees).
 
 ## Subscriptions
@@ -175,7 +177,7 @@ Events are [CloudEvents 1.0](https://cloudevents.io) in JSON. Any language can p
 
 Each attribute is required. `datacontenttype` is optional, and can only be `application/json`.
 
-Delivery is at least once, so a consumer can see the same event twice. How to publish depends on the bus: see [EventBridge](eventbridge.md#publishing) or [Kinesis](kinesis.md#publishing).
+Delivery is at least once, so a consumer can see the same event twice. How to publish depends on the bus: see [EventBridge](eventbridge.md#publishing), [Kinesis](kinesis.md#publishing) or [Pub/Sub](pubsub.md#publishing).
 
 ## Editor support
 

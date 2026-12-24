@@ -1,6 +1,6 @@
 # busker design
 
-**Status:** the core and the EventBridge and Kinesis buses are built. Pub/Sub and MSK are designed here and [planned](#delivery-order).
+**Status:** the core and the EventBridge, Kinesis and Pub/Sub buses are built. MSK is designed here and [planned](#delivery-order).
 
 busker is a language for brokering events. You declare who publishes, where events can go and which events go where. A bus module turns that into working infrastructure, and you choose the bus: Amazon EventBridge, Google Cloud Pub/Sub, Amazon Kinesis Data Streams or Amazon MSK.
 
@@ -43,7 +43,7 @@ The message body is the full JSON event on each bus. Routing fields are repeated
 | Bus | `source` and `type` | `subject` |
 |---|---|---|
 | EventBridge | Metadata `ce-source` and `ce-type` | Event group |
-| Pub/Sub | Attributes `ce-source` and `ce-type` | Ordering key |
+| Pub/Sub | In the body only, and busker's worker filters on them | Ordering key |
 | Kinesis | In the body only, which Lambda can filter on | Partition key |
 | MSK | Headers `ce_source` and `ce_type` | Record key |
 
@@ -69,7 +69,7 @@ Some features depend on the bus, so each is a named capability:
 | `ordering` | yes | yes | yes | yes |
 | `rate-limit` | yes | no | no | no |
 
-An event that is dead-lettered drops out of its order, and the events behind it carry on. While it's being retried, an ordered subscription may hold up its other events too: EventBridge [holds all of them](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-ordering.html), and the others hold a partition.
+An event that is dead-lettered drops out of its order, and the events behind it carry on. While it's being retried, an ordered subscription may hold up its other events too: EventBridge [holds all of them](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-custom-bus-ordering.html), Kinesis and MSK hold a partition, and Pub/Sub holds only events with the same subject.
 
 `rate-limit` means the bus honours `max_per_second` on an `http` destination. Setting it on a bus without this capability fails `busker check`.
 
@@ -176,7 +176,7 @@ tag:   busker:deployment = <deployment>
 - Names can't contain a double hyphen, so deployment `prod` can't match resources belonging to `prod-eu`.
 - Names that are too long for a service keep the prefix and end in a short hash.
 - GCP label keys can't contain a colon, so the label there is `busker-deployment`.
-- Some resources can't be tagged, such as EventBridge connections. The name alone marks those.
+- Some resources can't be tagged, such as EventBridge connections. The name alone marks those. A Google service account can't be labelled either, so its description says which deployment it belongs to.
 - busker only creates kinds of resource it can list later. For example, it grants publish rights with a named IAM policy attached to the role, because AWS can't search for inline policies.
 - If a resource has the right name but the wrong tag, busker stops with an error and leaves it alone.
 
@@ -245,20 +245,20 @@ The job is split in two:
 
 If the write to the dead-letter queue also fails, the worker reports a failure to the platform, which redelivers from that event. Order is kept, and the event isn't lost.
 
-- **One worker per deployment.** Lambda reads for each subscription separately and runs as many copies of the function as it needs, so a failing destination holds up only its own subscription. The cost of sharing one function is that its role can read every destination's secret.
+- **One worker per deployment.** Lambda and Cloud Run handle each subscription separately and run as many copies of the worker as they need, so a failing destination holds up only its own subscription. The cost of sharing one worker is that it can read every destination's secret.
 - **Routing is compiled in advance.** The worker gets a JSON file with the routes that are turned on, and doesn't read the YAML.
 - **The source is checked.** An event whose `source` doesn't match the stream or topic it arrived on is dropped, as it is on EventBridge.
 - **Time is checked.** The worker doesn't start an event unless this run has time for it to use up its attempts. Otherwise a slow destination could restart one event forever.
 
-`busker apply` uploads the worker. On Linux that's the busker that's running. Elsewhere it's the Linux build from the matching GitHub release, checked against its checksum. A custom build passes its own with `--worker-binary`.
+`busker apply` uploads the worker. On Linux that's the busker that's running. Elsewhere it's the Linux build from the matching GitHub release, checked against its checksum. A custom build passes its own with `--worker-binary`. Cloud Run needs a container image, so busker builds one from that file and uploads it.
 
 ## The built-in buses
 
 | | EventBridge | Pub/Sub | Kinesis | MSK |
 |---|---|---|---|---|
-| **Per deployment** | Bus, with a resource policy for publishers in other accounts | Cloud Run worker | Lambda worker, with its role and log group | Same as Kinesis |
+| **Per deployment** | Bus, with a resource policy for publishers in other accounts | Cloud Run worker, with its service account and image repository | Lambda worker, with its role and log group | Same as Kinesis |
 | **Per source** | Publish policy on the source's role, limited to its `source` | Topic with a publish grant | Stream with a resource policy | Topic, and a policy on the publisher's role |
-| **Per subscription** | Subscriber per source, delivery role, dead-letter queue. Each `http` destination adds a connection and an API destination | Subscription per source, dead-letter topic | Stream consumer and event source mapping per source, dead-letter queue | Event source mapping per source, dead-letter queue |
+| **Per subscription** | Subscriber per source, delivery role, dead-letter queue. Each `http` destination adds a connection and an API destination | Push subscription per source, dead-letter topic and subscription | Stream consumer and event source mapping per source, dead-letter queue | Event source mapping per source, dead-letter queue |
 | **Replay from** | Bus retention | Topic retention | Stream retention | Topic retention |
 
 Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish permissions stop at that level. Kinesis charges for each stream, so many small sources cost more there.
@@ -267,9 +267,9 @@ Kinesis, MSK and Pub/Sub get a stream or topic per source because their publish 
 
 - **EventBridge:** see [its own page](eventbridge.md#limits).
 - **Kinesis:** see [its own page](kinesis.md#limits).
+- **Pub/Sub:** see [its own page](pubsub.md#limits).
 - **MSK:** you bring a provisioned cluster running [Kafka 3.6 or later](https://docs.aws.amazon.com/msk/latest/developerguide/msk-topic-operations-information.html) with IAM authentication. MSK Serverless isn't supported, because AWS's topic API doesn't cover it. Lambda also needs a network path from the cluster's VPC.
 - **MSK worker crashes:** the worker handles its own delivery failures, but a crash or timeout is retried by Lambda. Limiting those retries needs [provisioned pollers](https://docs.aws.amazon.com/lambda/latest/dg/kafka-retry-configurations.html), so the module turns them on.
-- **Pub/Sub:** push delivery can only authenticate with [Google-signed tokens](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions), so events go through the worker, which can send an API key.
 
 ## Commands
 
@@ -307,7 +307,7 @@ internal/schema/       JSON Schema for editors
 modules/bus/           eventbridge, pubsub, kinesis, msk
 modules/destination/   http, awssqs, awsfirehose
 modules/source/        awsiam, gcpserviceaccount
-modules/secret/        awssecretsmanager
+modules/secret/        awssecretsmanager, gcpsecretmanager
 cmd/busker/            the standard binary
 ```
 
@@ -330,5 +330,8 @@ The module interfaces can change until `v1.0.0`.
 | `owner`, `tier` and `escalation` | Free-form `labels`, because each organisation has its own rules | `owner` as a required field |
 | Kinesis streams | One per source, so a source can't publish as another | One shared stream, which is cheaper but can't enforce that |
 | Kinesis delivery | busker's own worker on Lambda | EventBridge Pipes, which doesn't escape quotes in mapped values, can't leave out a missing field, and doesn't dead-letter an event if it can't reach the destination |
+| Pub/Sub delivery | busker's own worker on Cloud Run, because Pub/Sub can only send [Google's own tokens](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions) and can't map a payload | Pub/Sub calling each destination itself |
+| Pub/Sub event types | The worker leaves out types a subscription doesn't want | Pub/Sub's own filters, which can't be changed once a subscription exists |
+| The Cloud Run image | busker builds it, so nobody needs Docker or a build service | A public image, which couldn't include your own modules |
 | MSK publishers | Same AWS account only at first, because access from other accounts means editing a policy on a cluster busker doesn't own | Other accounts from the start |
 | External modules | Go packages compiled into your own busker | Executables speaking JSON, and RPC plugins |

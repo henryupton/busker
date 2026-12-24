@@ -23,14 +23,15 @@ The YAML doesn't depend on the bus. A module turns it into working infrastructur
 |---|---|
 | [Amazon EventBridge](docs/eventbridge.md) (the 2026 Custom Event Bus) | Works |
 | [Amazon Kinesis Data Streams](docs/kinesis.md) | Works |
-| Google Cloud Pub/Sub, Amazon MSK | [Planned](docs/design.md#delivery-order) |
+| [Google Cloud Pub/Sub](docs/pubsub.md) | Works |
+| Amazon MSK | [Planned](docs/design.md#delivery-order) |
 
 ## Install
 
 Download a build for macOS or Linux from [the releases page](https://github.com/henryupton/busker/releases), or use Go 1.26 or later:
 
 ```bash
-go install github.com/henryupton/busker/cmd/busker@v0.3.0
+go install github.com/henryupton/busker/cmd/busker@v0.4.0
 ```
 
 ## A first broker
@@ -113,7 +114,7 @@ aws sqs receive-message --wait-time-seconds 20 --queue-url "$(aws sqs get-queue-
 
 The message body is `{"invoice": "inv-1", "amount": 42.5}`.
 
-To use Kinesis, change `driver` to `kinesis` and `name` to something else, then apply it again. Everything else stays the same.
+To use Kinesis, change `driver` to `kinesis` and `name` to something else, then apply it again. Everything else stays the same. On Google Cloud, sources and secrets are Google's own, so start from [the Pub/Sub settings](docs/pubsub.md#settings).
 
 Remove everything busker made. The flag is needed because the bus holds events:
 
@@ -143,7 +144,7 @@ aws iam delete-role --role-name hello-billing
 | `busker topology <directory>` | Draws the sources, destinations and subscriptions as a web page |
 | `busker schema <kind>` | Prints JSON Schema for your editor |
 
-- busker keeps no state file. It compares the YAML with what exists, and finds its own resources by name and tag.
+- busker keeps no state file. It compares the YAML with what exists, and finds its own resources by name, and by tag or label.
 - `apply` and `destroy` refuse to delete anything that holds events unless you pass `--allow-data-loss`.
 - There's no lock. Run `apply` from one CI job at a time.
 
@@ -152,7 +153,7 @@ aws iam delete-role --role-name hello-billing
 | Page | Covers |
 |---|---|
 | [The language](docs/language.md) | Every file and field, the event format, and editor support |
-| [EventBridge](docs/eventbridge.md) and [Kinesis](docs/kinesis.md) | What busker creates on each, how services publish, permissions and limits |
+| [EventBridge](docs/eventbridge.md), [Kinesis](docs/kinesis.md) and [Pub/Sub](docs/pubsub.md) | What busker creates on each, how services publish, permissions and limits |
 | [Writing a module](docs/modules.md) | Adding your own source, destination or bus |
 | [Design](docs/design.md) | How it works, what each bus guarantees, and what's planned |
 
