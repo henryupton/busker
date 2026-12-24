@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,11 +15,13 @@ import (
 
 	"google.golang.org/api/artifactregistry/v1"
 	"google.golang.org/api/pubsub/v1"
+	"google.golang.org/api/run/v2"
 
 	"github.com/henryupton/busker"
 	"github.com/henryupton/busker/conformance"
 	"github.com/henryupton/busker/modules/internal/awstest"
 	"github.com/henryupton/busker/modules/internal/gcpkit"
+	"github.com/henryupton/busker/modules/internal/kit"
 	"github.com/henryupton/busker/reconcile"
 )
 
@@ -156,6 +159,30 @@ func TestNotOurs(t *testing.T) {
 	}
 }
 
+// Google can say that a deleted account exists for a few seconds, on and off. It doesn't
+// happen to each one, so this deletes several.
+func TestDeletedAccountsStayGone(t *testing.T) {
+	t.Parallel()
+	f, _ := setUp(t)
+	for i := range 8 {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			s := *f.session
+			s.Deployment = fmt.Sprintf("%s-%d", f.Deployment, i)
+			h, account := accountHandler{&s}, kit.Resource("service-account", accountID(s.Deployment), accountSpec{})
+			if err := errors.Join(h.Create(ctx, account), h.Delete(ctx, account)); err != nil {
+				t.Fatal(err)
+			}
+			for start := time.Now(); time.Since(start) < 15*time.Second; time.Sleep(200 * time.Millisecond) {
+				if left, err := h.List(ctx, s.Deployment); err != nil || len(left) > 0 {
+					t.Fatalf("%s after it was deleted: got %v, %v", time.Since(start).Round(time.Millisecond), left, err)
+				}
+			}
+		})
+	}
+}
+
 func TestLifecycle(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -195,12 +222,13 @@ func TestLifecycle(t *testing.T) {
 	awstest.Apply(t, module, b)
 	expect()
 
-	// Changes made behind busker's back.
+	// Changes made behind busker's back. How far the worker scales isn't busker's to change.
 	live, err := f.service(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	live.Template.MaxInstanceRequestConcurrency, live.Template.Revision = 10, ""
+	live.Template.Scaling = &run.GoogleCloudRunV2RevisionScaling{MaxInstanceCount: 7}
 	op, err := f.run.Projects.Locations.Services.Patch(live.Name, live).Context(ctx).Do()
 	if err != nil {
 		t.Fatal(err)
@@ -224,6 +252,13 @@ func TestLifecycle(t *testing.T) {
 	)
 	awstest.Apply(t, module, b)
 	expect()
+
+	if live, err = f.service(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := live.Template.Scaling; got == nil || got.MaxInstanceCount != 7 {
+		t.Errorf("the worker's scaling is now %+v", got)
+	}
 
 	// Another secret, ordering turned off, a subscription removed and one turned on.
 	b.Routes[1].Ordered = false

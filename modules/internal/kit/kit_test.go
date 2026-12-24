@@ -27,3 +27,34 @@ func TestRetry(t *testing.T) {
 		t.Errorf("got %v past the limit", err)
 	}
 }
+
+func TestSteady(t *testing.T) {
+	broken := errors.New("broken")
+	for name, tt := range map[string]struct {
+		answers string // y for ready, n for not, and x for an error. The last one repeats
+		calls   int
+		want    error
+	}{
+		"ready":            {"y", 5, nil},
+		"changes its mind": {"nyynyyyyny", 14, nil},
+		"fails":            {"yyx", 3, broken},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			err := Steady(context.Background(), time.Millisecond, time.Minute, func() (bool, error) {
+				a := tt.answers[min(calls, len(tt.answers)-1)]
+				calls++
+				if a == 'x' {
+					return false, broken
+				}
+				return a == 'y', nil
+			})
+			if !errors.Is(err, tt.want) || calls != tt.calls {
+				t.Errorf("got %v after %d calls, want %v after %d", err, calls, tt.want, tt.calls)
+			}
+		})
+	}
+	if err := Steady(context.Background(), time.Millisecond, 20*time.Millisecond, func() (bool, error) { return false, nil }); !errors.Is(err, errNotYet) {
+		t.Errorf("never ready: got %v", err)
+	}
+}

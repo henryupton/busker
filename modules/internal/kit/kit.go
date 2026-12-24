@@ -102,3 +102,30 @@ func Until(ctx context.Context, limit time.Duration, ready func() (bool, error))
 		return err
 	})
 }
+
+// inARow is how many times Steady has to hear the same thing.
+const inARow = 5
+
+// Steady waits until ready has been true several times in a row. It's for services that give
+// old answers for a while after a change, mixed in with new ones.
+func Steady(ctx context.Context, every, limit time.Duration, ready func() (bool, error)) error {
+	deadline := time.Now().Add(limit)
+	for run := 0; ; {
+		ok, err := ready()
+		if err != nil {
+			return err
+		}
+		if run++; !ok {
+			run = 0
+		}
+		if run == inARow {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errNotYet
+		}
+		if err := pause.For(ctx, every); err != nil {
+			return err
+		}
+	}
+}

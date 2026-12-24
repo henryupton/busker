@@ -2,6 +2,7 @@ package pubsub
 
 import (
 	"context"
+	"time"
 
 	"google.golang.org/api/iam/v1"
 
@@ -48,7 +49,14 @@ func (h accountHandler) Update(ctx context.Context, _, _ busker.Resource) error 
 	return err
 }
 
+// Delete checks for a few seconds that the account has gone, because Google can still list it
+// for that long. The next plan would try to delete it again.
 func (h accountHandler) Delete(ctx context.Context, _ busker.Resource) error {
-	_, err := h.accounts.Delete(h.path()).Context(ctx).Do()
-	return gcpkit.Gone(err)
+	if _, err := h.accounts.Delete(h.path()).Context(ctx).Do(); gcpkit.Gone(err) != nil {
+		return err
+	}
+	return kit.Steady(ctx, time.Second, 2*time.Minute, func() (bool, error) {
+		_, err := h.accounts.Get(h.path()).Context(ctx).Do()
+		return err != nil, gcpkit.Gone(err)
+	})
 }
