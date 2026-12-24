@@ -35,15 +35,8 @@ func (Bus) Check(b busker.Broker) []error {
 		if err := checkSize(r); err != nil {
 			errs = append(errs, fmt.Errorf("subscription %q: %w", r.Name, err))
 		}
-		if r.Destination.Endpoint.Port != "aws-sqs" {
-			continue
-		}
-		fifo := strings.HasSuffix(r.Destination.Endpoint.Address, ".fifo")
-		if r.Ordered && !fifo {
-			errs = append(errs, fmt.Errorf("subscription %q: ordered delivery needs a FIFO queue, and destination %q isn't one", r.Name, r.Destination.Name))
-		}
-		if !r.Ordered && fifo {
-			errs = append(errs, fmt.Errorf("subscription %q: destination %q is a FIFO queue, so set ordered: true", r.Name, r.Destination.Name))
+		if err := awskit.CheckOrdering(r); err != nil {
+			errs = append(errs, fmt.Errorf("subscription %q: %w", r.Name, err))
 		}
 	}
 	return errs

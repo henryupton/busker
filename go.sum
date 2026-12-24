@@ -1,5 +1,7 @@
 github.com/aws/aws-sdk-go-v2 v1.51.2 h1:qctFgj+9zkrTcCOqHm5ZlrXToyVXLPUYF2uFSO4ZGfY=
 github.com/aws/aws-sdk-go-v2 v1.51.2/go.mod h1:w2QxbADxvPZZyTa2RUgI+/pPbAHdp6q9fi5tDcNVIEE=
+github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.2 h1:bv5wiQvwL27c/gdQIVi7XKQdX/Vc2XPJvlX468e9LAQ=
+github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.8.2/go.mod h1:asxTmNNc13MmnvjaIH2p66WFDnYNpYTgvIyvvVE28b4=
 github.com/aws/aws-sdk-go-v2/config v1.34.3 h1:K+c3C9B9iI58hB83GlvC2ZboPzkvtzpugy057DOoNT8=
 github.com/aws/aws-sdk-go-v2/config v1.34.3/go.mod h1:+jq38uz7DWPbfVGly4YYafdJATT9wECkM7mriASSlcg=
 github.com/aws/aws-sdk-go-v2/credentials v1.22.3 h1:KnMBTPEUFUvHN7M+U82Xtd1a0wk4lVhVGU7UGtW9/8I=
@@ -12,6 +14,8 @@ github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20 h1:6w1/IgCQ1c1Z6MqCd8
 github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.8.20/go.mod h1:A1jumYEo8ceKoQlC9WXX4lBGSJHrjEUthYGZDhDSOeg=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20 h1:zXQAwhRiycHJYRk70aDVq5+1aAa07GFW6MMByNKOmfY=
 github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.20/go.mod h1:qKCDzTCKRN+i50+Z0TlvmgaQ/VMEWwFVIn/NpkTRB50=
+github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.96.1 h1:15pVJ7wa62A/xVeHZ9QY6xD/4kSJsipdQe3srmeqDEc=
+github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs v1.96.1/go.mod h1:33BNisojOHPQ5hl+CiTADeqyqp80t2E43Z0dlslz+Ps=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.57.3 h1:vy4CV7JnuXTUUOHyidDD7xB3chDbVeLPNFWtMnKR+w8=
 github.com/aws/aws-sdk-go-v2/service/eventbridge v1.57.3/go.mod h1:JUTpc3KoFhIoFuGHqGA1amxCr19YrwrceS6PYkTcZqk=
 github.com/aws/aws-sdk-go-v2/service/eventbridgev2 v1.3.4 h1:4sQPGHN5tIXpmjOzKB16lY1gQpp3wAkytIiDXnDaE6U=
@@ -22,6 +26,10 @@ github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32 h1:Uzg9h+
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.32/go.mod h1:IWECmFyVO7hKQCCAFyymmu/SfupMcybqaLPgAHnGeY8=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20 h1:7ya0SOTn3Tj5KX48/3DQt+brRLn1zPwPmwXF2wZ+sNM=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.20/go.mod h1:4+JapOiTvYoBtJDnrPU/mQQZ8D/5udc5Ck5d+3VkimE=
+github.com/aws/aws-sdk-go-v2/service/kinesis v1.60.3 h1:lPAMfkJnY1KyPzJlB2NqoZfLgVdnP31EmvqhAujuYbM=
+github.com/aws/aws-sdk-go-v2/service/kinesis v1.60.3/go.mod h1:wPkrNoR3Jn85u+WX8BXvBCj17AibgUzKcQMaxIQRWi0=
+github.com/aws/aws-sdk-go-v2/service/lambda v1.122.2 h1:Fi7mVxZ0D50ZxaG4k6S8YgSZBvI6a3frawY+A6nVOaI=
+github.com/aws/aws-sdk-go-v2/service/lambda v1.122.2/go.mod h1:78xJw4QkyJPeWkWVvkmtPbWtTJOD4zySYY7pMgTeyNs=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.3 h1:URIJgzk1Z9iCy2HK8XRpgB2WHyCwU+8OVH9YfN5Nbmo=
 github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.3/go.mod h1:u62lqFUVHX8Mg9EoYXvk193cgx5g7k1eRybFZ5n+bo0=
 github.com/aws/aws-sdk-go-v2/service/signin v1.16.3 h1:PwunE6c0xpqNpiHMpg+WtTXXQIbFJspB0yrSV+HbX64=

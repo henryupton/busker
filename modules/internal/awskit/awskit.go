@@ -42,6 +42,18 @@ func ValidateAccount(region, account string) error {
 	return nil
 }
 
+// CheckOrdering makes sure an ordered route goes to a FIFO queue, and the other way round.
+func CheckOrdering(r busker.Route) error {
+	fifo := strings.HasSuffix(r.Destination.Endpoint.Address, ".fifo")
+	switch {
+	case r.Destination.Endpoint.Port != "aws-sqs" || r.Ordered == fifo:
+		return nil
+	case fifo:
+		return fmt.Errorf("destination %q is a FIFO queue, so set ordered: true", r.Destination.Name)
+	}
+	return fmt.Errorf("ordered delivery needs a FIFO queue, and destination %q isn't one", r.Destination.Name)
+}
+
 // CheckCredentials refuses credentials for any account but this one.
 func CheckCredentials(ctx context.Context, cfg aws.Config, account string) error {
 	me, err := sts.NewFromConfig(cfg).GetCallerIdentity(ctx, &sts.GetCallerIdentityInput{})

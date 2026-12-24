@@ -1,0 +1,229 @@
+[
+  {
+    "kind": "stream",
+    "name": "busker-prod--billing",
+    "spec": {
+      "drift": "",
+      "key": "arn:aws:kms:ap-southeast-2:111111111111:key/0123",
+      "labels": {
+        "owner": "finance"
+      },
+      "publisher": "arn:aws:iam::111111111111:role/billing",
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "stream",
+    "name": "busker-prod--orders",
+    "spec": {
+      "drift": "",
+      "key": "arn:aws:kms:ap-southeast-2:111111111111:key/0123",
+      "labels": null,
+      "publisher": "arn:aws:iam::222222222222:role/orders",
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "stream",
+    "name": "busker-prod--old",
+    "spec": {
+      "drift": "",
+      "key": "arn:aws:kms:ap-southeast-2:111111111111:key/0123",
+      "labels": null,
+      "publisher": "",
+      "retention_days": 7
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--crm-invoice-paid--dead",
+    "spec": {
+      "drift": "",
+      "fifo": false,
+      "labels": {
+        "owner": "lifecycle"
+      }
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--ledger-all--dead",
+    "spec": {
+      "drift": "",
+      "fifo": false,
+      "labels": null
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "queue",
+    "name": "busker-prod--paused--dead",
+    "spec": {
+      "drift": "",
+      "fifo": false,
+      "labels": null
+    },
+    "holds_data": true
+  },
+  {
+    "kind": "log-group",
+    "name": "/aws/lambda/busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "team": "platform"
+      }
+    }
+  },
+  {
+    "kind": "worker-role",
+    "name": "busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "key": "arn:aws:kms:ap-southeast-2:111111111111:key/0123"
+    }
+  },
+  {
+    "kind": "worker-access",
+    "name": "access-39e87bf5",
+    "spec": {
+      "queues": [
+        "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo"
+      ],
+      "secrets": [
+        "crm/api-key"
+      ]
+    }
+  },
+  {
+    "kind": "function",
+    "name": "busker-prod--worker",
+    "spec": {
+      "drift": "",
+      "labels": {
+        "team": "platform"
+      },
+      "routes": {
+        "crm-invoice-paid": {
+          "attempts": 5,
+          "destination": {
+            "driver": "http",
+            "enabled": true,
+            "endpoint": {
+              "address": "https://crm.example.com/events",
+              "auth_header": "Api-Key",
+              "port": "http",
+              "secret": "aws-secretsmanager:crm/api-key"
+            },
+            "name": "crm"
+          },
+          "enabled": true,
+          "name": "crm-invoice-paid",
+          "ordered": false,
+          "payload": {
+            "email": "$.data.customer.email",
+            "event_name": "invoice_paid"
+          },
+          "sources": [
+            "billing"
+          ],
+          "types": null
+        },
+        "ledger-all": {
+          "attempts": 5,
+          "destination": {
+            "driver": "aws-sqs",
+            "enabled": true,
+            "endpoint": {
+              "address": "arn:aws:sqs:ap-southeast-2:111111111111:ledger.fifo",
+              "port": "aws-sqs"
+            },
+            "name": "ledger"
+          },
+          "enabled": true,
+          "name": "ledger-all",
+          "ordered": true,
+          "sources": [
+            "billing",
+            "orders"
+          ],
+          "types": null
+        }
+      },
+      "with": {
+        "account_id": "111111111111",
+        "kms_key_arn": "arn:aws:kms:ap-southeast-2:111111111111:key/0123",
+        "region": "ap-southeast-2"
+      },
+      "worker": "0.3.0"
+    }
+  },
+  {
+    "kind": "consumer",
+    "name": "busker-prod--crm-invoice-paid--billing",
+    "spec": {
+      "consumer": "busker-prod--crm-invoice-paid",
+      "labels": {
+        "owner": "lifecycle"
+      },
+      "stream": "busker-prod--billing"
+    }
+  },
+  {
+    "kind": "consumer",
+    "name": "busker-prod--ledger-all--billing",
+    "spec": {
+      "consumer": "busker-prod--ledger-all",
+      "labels": null,
+      "stream": "busker-prod--billing"
+    }
+  },
+  {
+    "kind": "consumer",
+    "name": "busker-prod--ledger-all--orders",
+    "spec": {
+      "consumer": "busker-prod--ledger-all",
+      "labels": null,
+      "stream": "busker-prod--orders"
+    }
+  },
+  {
+    "kind": "mapping",
+    "name": "busker-prod--crm-invoice-paid--billing",
+    "spec": {
+      "consumer": "busker-prod--crm-invoice-paid",
+      "drift": "",
+      "source": "billing",
+      "stream": "busker-prod--billing",
+      "types": [
+        "invoice_paid"
+      ]
+    }
+  },
+  {
+    "kind": "mapping",
+    "name": "busker-prod--ledger-all--billing",
+    "spec": {
+      "consumer": "busker-prod--ledger-all",
+      "drift": "",
+      "source": "billing",
+      "stream": "busker-prod--billing",
+      "types": null
+    }
+  },
+  {
+    "kind": "mapping",
+    "name": "busker-prod--ledger-all--orders",
+    "spec": {
+      "consumer": "busker-prod--ledger-all",
+      "drift": "",
+      "source": "orders",
+      "stream": "busker-prod--orders",
+      "types": null
+    }
+  }
+]
