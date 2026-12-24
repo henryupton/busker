@@ -61,7 +61,7 @@ func TestCheck(t *testing.T) {
 	if out, err := run(t, "", "check", directory(t, "fake")); err != nil || out != "ok: 4 files\n" {
 		t.Errorf("got %q, %v", out, err)
 	}
-	want := `bus.yml: driver "nats" isn't built into this busker. It has: broken, fake, idle`
+	want := `bus.yml: driver "nats" isn't built into this busker. It has: broken, fake, idle, needy`
 	if _, err := run(t, "", "check", directory(t, "nats")); err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
 	}

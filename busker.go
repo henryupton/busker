@@ -150,10 +150,19 @@ type Consumer interface {
 	Consume(ctx context.Context, b Broker, deliver DeliverFunc) error
 }
 
-// DeliverFunc maps one event, in JSON, and sends it to a route's destination. An error means
-// it used up the route's attempts, so the event should be dead-lettered. The exception is
-// when ctx is done, which leaves the event undelivered.
+// DeliverFunc maps one event, in JSON, and sends it to a route's destination. The error is a
+// *DeliveryError if the event can't be delivered and should be dead-lettered. Any other error
+// means there wasn't time to find out.
 type DeliverFunc func(ctx context.Context, route string, event []byte) error
+
+// DeliveryError is why busker gave up on an event.
+type DeliveryError struct {
+	Attempts int
+	Err      error
+}
+
+func (e *DeliveryError) Error() string { return e.Err.Error() }
+func (e *DeliveryError) Unwrap() error { return e.Err }
 
 // Sender delivers to one kind of port, for a bus that's a Consumer. Anything but a clear
 // success is an error, and its text ends up in the dead-letter queue.

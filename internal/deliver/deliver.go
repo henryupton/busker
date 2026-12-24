@@ -34,9 +34,11 @@ func New(routes []busker.Route) (*Deliverer, error) {
 
 // Deliver is a busker.DeliverFunc.
 func (d *Deliverer) Deliver(ctx context.Context, route string, event []byte) (err error) {
+	attempt := 0
+	giveUp := func(err error) error { return &busker.DeliveryError{Attempts: attempt, Err: err} }
 	defer func() {
 		if p := recover(); p != nil {
-			err = fmt.Errorf("busker crashed: %v", p) // so the event is dead-lettered, and the rest carry on
+			err = giveUp(fmt.Errorf("busker crashed: %v", p)) // so that the events behind it carry on
 		}
 	}()
 	r, ok := d.routes[route]
@@ -45,12 +47,18 @@ func (d *Deliverer) Deliver(ctx context.Context, route string, event []byte) (er
 	}
 	m, err := message(r, event)
 	if err != nil {
-		return err // trying again wouldn't help
+		return giveUp(err)
 	}
-	for attempt := 1; ; attempt++ {
+	for {
+		attempt++
 		err := d.attempt(ctx, r.Destination.Endpoint, m)
-		if err == nil || attempt >= r.Attempts || ctx.Err() != nil {
-			return err
+		switch {
+		case err == nil:
+			return nil
+		case ctx.Err() != nil:
+			return ctx.Err()
+		case attempt >= r.Attempts:
+			return giveUp(err)
 		}
 		if err := d.wait(ctx, busker.RetryWait(attempt)); err != nil {
 			return err

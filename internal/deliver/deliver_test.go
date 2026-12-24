@@ -61,6 +61,9 @@ func (f *fakeSender) Send(_ context.Context, to busker.Endpoint, secret string, 
 type fakeStore struct{ reads int }
 
 func (f *fakeStore) Secret(_ context.Context, name string) (string, error) {
+	if name == "crash" {
+		panic("oh no")
+	}
 	if name == "missing" {
 		return "", errors.New("no such secret")
 	}
@@ -91,6 +94,7 @@ func TestDeliver(t *testing.T) {
 		waits   []time.Duration
 		err     string
 	}{
+		{"crashes", func(r *busker.Route) { r.Destination.Endpoint.Secret = "test:crash" }, event, nil, nil, nil, "busker crashed: oh no"},
 		{"first time", nil, event, nil, []string{"there  shop/e1  " + event}, nil, ""},
 		{"ordered", func(r *busker.Route) { r.Ordered = true }, event, nil, []string{"there  shop/e1 shop/o-1 " + event}, nil, ""},
 		{"third time", nil, event, []error{down, down}, []string{"there  shop/e1  " + event, "there  shop/e1  " + event, "there  shop/e1  " + event}, []time.Duration{time.Second, 2 * time.Second}, ""},
@@ -117,6 +121,9 @@ func TestDeliver(t *testing.T) {
 			err = d.Deliver(context.Background(), "r", []byte(tt.event))
 			if (err == nil) != (tt.err == "") || err != nil && err.Error() != tt.err {
 				t.Errorf("got error %v, want %q", err, tt.err)
+			}
+			if gaveUp := new(busker.DeliveryError); err != nil && (!errors.As(err, &gaveUp) || gaveUp.Attempts < len(tt.sent)) {
+				t.Errorf("got %#v after %d attempts", err, len(tt.sent))
 			}
 			if !reflect.DeepEqual(testSender.sent, tt.sent) {
 				t.Errorf("sent %q, want %q", testSender.sent, tt.sent)
@@ -161,7 +168,7 @@ func TestDeliverStopsWhenTimeIsUp(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := d.Deliver(ctx, "r", []byte(`{}`)); err == nil || len(testSender.sent) != 1 {
+	if err := d.Deliver(ctx, "r", []byte(`{}`)); !errors.Is(err, context.Canceled) || errors.As(err, new(*busker.DeliveryError)) || len(testSender.sent) != 1 {
 		t.Errorf("got %v after %d attempts", err, len(testSender.sent))
 	}
 }
